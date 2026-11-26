@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getTenantId, getUserId } from '@/lib/tenant';
 import type { Prisma } from '@prisma/client';
-import { tieneModuloCostos } from '@/lib/modulos';
+import { bloquearSinModuloMaquinaria, tieneModuloCostos } from '@/lib/modulos';
 import { obtenerConfigCostos, registrarCambioCostoManual, sincronizarProveedorPreferido } from '@/lib/costos-db';
 import { datosListaManual, precioCredito, type DatosListaManual } from '@/lib/costos';
 import { fijarListaUsdProducto } from '@/lib/costos-dolar';
@@ -140,6 +140,8 @@ export async function GET(req: NextRequest) {
     const where: any = { empresaId, activo: true, soloCatalogo: false };
     // Repuestos: también los que están solo en el catálogo (vienen de una lista marcada como repuestos).
     if (searchParams.get('repuestos') === '1') {
+      const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+      if (bloqueo) return bloqueo;
       where.esRepuesto = true;
       delete where.soloCatalogo;
     }
@@ -222,6 +224,13 @@ function datosRepuesto(body: Record<string, unknown>) {
   if (body.compatibles !== undefined) d.compatibles = t(body.compatibles, 2000);
   if (body.ubicacion !== undefined) d.ubicacion = t(body.ubicacion, 100);
   return d;
+}
+
+// Los datos de repuesto (N° de parte, marca, compatibles, ubicación, "es repuesto") se cargan
+// desde Repuestos: solo con el módulo "Maquinaria y repuestos".
+async function bloquearRepuestoSinModulo(empresaId: string, body: Record<string, unknown>) {
+  if (Object.keys(datosRepuesto(body)).length === 0) return null;
+  return bloquearSinModuloMaquinaria(empresaId);
 }
 
 // Normaliza la lista de códigos alternativos venida del cliente (array o string
@@ -307,6 +316,8 @@ export async function POST(req: NextRequest) {
   try {
     const empresaId = getTenantId(req);
     const body = await req.json();
+    const bloqueoRepuesto = await bloquearRepuestoSinModulo(empresaId, body);
+    if (bloqueoRepuesto) return bloqueoRepuesto;
     const {
       codigo,
       nombre,
@@ -515,6 +526,8 @@ export async function PATCH(req: NextRequest) {
   try {
     const empresaId = getTenantId(req);
     const body = await req.json();
+    const bloqueoRepuesto = await bloquearRepuestoSinModulo(empresaId, body);
+    if (bloqueoRepuesto) return bloqueoRepuesto;
     const {
       id,
       codigo,
