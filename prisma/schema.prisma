@@ -16,6 +16,7 @@ model Empresa {
   estado              String                      @default("PENDIENTE_PAGO") // 'ACTIVO', 'INACTIVO', 'PENDIENTE_PAGO'
   mensajeAviso        String?                     @db.Text // Aviso manual del ROOT que reemplaza al aviso automático de vencimiento
   moduloCostos        Boolean                     @default(false) // Módulo "Costos y listas de proveedores": lo activa el ROOT por empresa
+  moduloMaquinaria    Boolean                     @default(false) // Módulo "Maquinaria y repuestos" (catálogo, repuestos y servicio técnico): lo activa el ROOT por empresa
   servicioNumeroDesde Int? // Servicio técnico: número desde el que sigue la numeración de órdenes (para continuar la del sistema anterior)
   servicioTecnicos    String[]                    @default([]) // Servicio técnico: nombres de los técnicos para elegir en las órdenes
   createdAt           DateTime                    @default(now())

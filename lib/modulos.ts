@@ -26,3 +26,25 @@ export async function bloquearSinModuloCostos(empresaId: string): Promise<NextRe
     { status: 403 }
   );
 }
+
+/** true si la empresa tiene activo el módulo "Maquinaria y repuestos" (catálogo, repuestos y servicio técnico). */
+export async function tieneModuloMaquinaria(empresaId: string): Promise<boolean> {
+  const empresa = await prisma.empresa.findUnique({
+    where: { id: empresaId },
+    select: { moduloMaquinaria: true },
+  });
+  return !!empresa?.moduloMaquinaria;
+}
+
+/**
+ * Para usar al principio de cada endpoint de catálogo, repuestos y servicio técnico:
+ *   const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+ *   if (bloqueo) return bloqueo;
+ */
+export async function bloquearSinModuloMaquinaria(empresaId: string): Promise<NextResponse | null> {
+  if (await tieneModuloMaquinaria(empresaId)) return null;
+  return NextResponse.json(
+    { error: 'El módulo de maquinaria y repuestos no está habilitado para este comercio.' },
+    { status: 403 }
+  );
+}
