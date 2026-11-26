@@ -6,9 +6,17 @@ import { seccionActiva, seccionesVisibles } from '@/lib/navegacion';
 
 // Pestañas de la sección actual (ej. Productos: Catálogo · Stock · Repuestos · Edición rápida).
 // Solo se muestran si la sección tiene más de una pantalla para este usuario.
-export default function PestanasSeccion({ rol, moduloCostos }: { rol?: string | null; moduloCostos?: boolean | null }) {
+export default function PestanasSeccion({
+  rol,
+  moduloCostos,
+  moduloMaquinaria,
+}: {
+  rol?: string | null;
+  moduloCostos?: boolean | null;
+  moduloMaquinaria?: boolean | null;
+}) {
   const pathname = usePathname();
-  const activa = seccionActiva(pathname, seccionesVisibles({ rol, moduloCostos }));
+  const activa = seccionActiva(pathname, seccionesVisibles({ rol, moduloCostos, moduloMaquinaria }));
   if (!activa || activa.seccion.pestanas.length < 2) return null;
   return (
     <nav aria-label={activa.seccion.nombre} style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap', borderBottom: '1px solid var(--border-color)', marginBottom: '1.25rem' }}>
