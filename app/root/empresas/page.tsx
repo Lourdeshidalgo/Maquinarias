@@ -22,6 +22,7 @@ export default function RootEmpresasPage() {
   const [editVencimiento, setEditVencimiento] = useState('');
   const [editMensaje, setEditMensaje] = useState('');
   const [editModuloCostos, setEditModuloCostos] = useState(false);
+  const [editModuloMaquinaria, setEditModuloMaquinaria] = useState(false);
   const [savingCuenta, setSavingCuenta] = useState(false);
 
   // Sucursales
@@ -83,6 +84,7 @@ export default function RootEmpresasPage() {
     setEditPlanId(emp.suscripcion?.planId || '');
     setEditMensaje(emp.mensajeAviso || '');
     setEditModuloCostos(!!emp.moduloCostos);
+    setEditModuloMaquinaria(!!emp.moduloMaquinaria);
 
     if (emp.suscripcion?.fechaVencimiento) {
       setEditVencimiento(new Date(emp.suscripcion.fechaVencimiento).toISOString().split('T')[0]);
@@ -121,6 +123,7 @@ export default function RootEmpresasPage() {
           fechaVencimiento: editVencimiento ? new Date(editVencimiento).toISOString() : undefined,
           mensajeAviso: editMensaje,
           moduloCostos: editModuloCostos,
+          moduloMaquinaria: editModuloMaquinaria,
         }),
       });
       const data = await res.json();
@@ -440,6 +443,21 @@ export default function RootEmpresasPage() {
                   <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.3rem' }}>
                     Importación de listas de precios, historial de costos, márgenes y cotización del dólar.
                     Apagado, el comercio no ve ni puede usar ninguna de esas pantallas.
+                  </p>
+                </div>
+
+                <div className="form-group">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={editModuloMaquinaria}
+                      onChange={(e) => setEditModuloMaquinaria(e.target.checked)}
+                    />
+                    <span className="form-label" style={{ margin: 0 }}>Módulo Maquinaria y repuestos</span>
+                  </label>
+                  <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.3rem' }}>
+                    Catálogo, Repuestos y Servicio técnico (órdenes, presupuestos y cobro en el punto de venta).
+                    Apagado, el comercio no ve ni puede usar esas pantallas; sus datos no se borran.
                   </p>
                 </div>
 

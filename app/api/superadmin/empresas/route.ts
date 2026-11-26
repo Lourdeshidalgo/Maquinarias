@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
-    const { id, estado, planId, fechaVencimiento, moduloCostos } = await req.json();
+    const { id, estado, planId, fechaVencimiento, moduloCostos, moduloMaquinaria } = await req.json();
 
     if (!id) {
       return NextResponse.json({ error: 'ID de empresa requerido.' }, { status: 400 });
@@ -43,6 +43,9 @@ export async function PUT(req: NextRequest) {
     }
     if (typeof moduloCostos === 'boolean') {
       updateData.moduloCostos = moduloCostos;
+    }
+    if (typeof moduloMaquinaria === 'boolean') {
+      updateData.moduloMaquinaria = moduloMaquinaria;
     }
 
     // Update Empresa details
