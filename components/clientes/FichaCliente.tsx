@@ -31,6 +31,7 @@ const fecha = (s: string) => new Date(s).toLocaleDateString('es-AR', { timeZone:
 export default function FichaCliente({ clienteId, onCerrar, onGuardado }: { clienteId: string | null; onCerrar: () => void; onGuardado: (msg: string) => void }) {
   const [form, setForm] = useState<Form>(VACIO);
   const [ordenes, setOrdenes] = useState<Orden[]>([]);
+  const [conServicio, setConServicio] = useState(false); // módulo "Maquinaria y repuestos"
   const [generico, setGenerico] = useState(false);
   const [cargando, setCargando] = useState(!!clienteId);
   const [guardando, setGuardando] = useState(false);
@@ -44,6 +45,7 @@ export default function FichaCliente({ clienteId, onCerrar, onGuardado }: { clie
         if (!r.ok) throw new Error(d.error);
         setForm(aForm(d));
         setOrdenes(d.ordenesServicio ?? []);
+        setConServicio(!!d.conServicio);
         setGenerico(d.tipoDoc === '99' && d.nroDoc === '0');
       })
       .catch((e) => setError((e as Error).message || 'No se pudo cargar el cliente.'))
@@ -145,7 +147,7 @@ export default function FichaCliente({ clienteId, onCerrar, onGuardado }: { clie
 
               {generico && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>Es el cliente genérico de las ventas al paso: el documento no se cambia.</p>}
 
-              {clienteId && (
+              {clienteId && conServicio && (
                 <div style={{ marginTop: '1rem' }}>
                   <h4 style={{ marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: 6 }}><Wrench size={15} /> Órdenes de servicio</h4>
                   {ordenes.length === 0 ? (

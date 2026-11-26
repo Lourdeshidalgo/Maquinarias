@@ -115,12 +115,18 @@ export default function PosPage() {
     loadData();
   }, []);
 
-  // ?orden=ID: cargar una orden de servicio técnico para cobrarla
+  // ?orden=ID: cargar una orden de servicio técnico para cobrarla (solo con el módulo
+  // "Maquinaria y repuestos"; sin él se ignora el parámetro y no aparece nada del cobro).
   useEffect(() => {
     const ordenId = new URLSearchParams(window.location.search).get('orden');
     if (!ordenId) return;
     (async () => {
       try {
+        const sesion = await fetch('/api/auth/session').then((r) => r.json()).catch(() => null);
+        if (!sesion?.user?.empresa?.moduloMaquinaria) {
+          window.history.replaceState(null, '', '/dashboard/ventas');
+          return;
+        }
         const r = await fetch(`/api/tenant/servicio/ordenes/${ordenId}`);
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || 'No se encontró la orden.');
