@@ -4,6 +4,7 @@ import { emitirFactura } from '@/lib/afip';
 import { requiereIdentificacion, mensajeIdentificacion } from '@/lib/identificacion';
 import { getTenantId, getUserId } from '@/lib/tenant';
 import { ErrorServicio, lineasParaCobro, marcarEntregadaPorVenta, type LineaCobro } from '@/lib/servicio/ordenes';
+import { bloquearSinModuloMaquinaria } from '@/lib/modulos';
 
 function getBusinessDay(date = new Date()) {
   const day = date.toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
@@ -210,6 +211,8 @@ export async function POST(req: NextRequest) {
     let lineasOrden: LineaCobro[] | null = null;
     let senaOrden = 0; // Seña ya cobrada: se factura el total, pero el cliente paga la diferencia
     if (ordenServicioId) {
+      const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+      if (bloqueo) return bloqueo;
       try {
         const cobro = await lineasParaCobro(empresaId, String(ordenServicioId));
         lineasOrden = cobro.lineas;

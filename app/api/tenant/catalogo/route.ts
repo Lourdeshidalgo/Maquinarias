@@ -6,6 +6,7 @@ import { filtroBusquedaProducto } from '@/lib/productos-busqueda';
 import { obtenerConfigCostos } from '@/lib/costos-db';
 import { precioCredito } from '@/lib/costos';
 import { cantidadValida } from '@/lib/catalogo';
+import { bloquearSinModuloMaquinaria } from '@/lib/modulos';
 
 const n = (v: { toNumber(): number } | null | undefined) => (v ? v.toNumber() : 0);
 const TAMANO_PAGINA = 24;
@@ -20,6 +21,8 @@ const MAX_EXPORTAR = 30000;
 export async function GET(req: NextRequest) {
   try {
     const empresaId = getTenantId(req);
+    const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+    if (bloqueo) return bloqueo;
     const q = req.nextUrl.searchParams;
     const page = Math.max(1, parseInt(q.get('page') || '1', 10) || 1);
     const exportar = q.get('vista') === 'exportar';
@@ -103,6 +106,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const empresaId = getTenantId(req);
+    const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+    if (bloqueo) return bloqueo;
     const { productoId, cantidad } = await req.json();
     const qty = cantidadValida(cantidad);
     if (qty === null) return NextResponse.json({ error: 'Ingresá una cantidad de 0 o más.' }, { status: 400 });
