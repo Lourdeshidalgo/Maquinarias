@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DollarSign, Loader2, Eye } from 'lucide-react';
 import { useToast } from '@/components/Toast';
-import { useModuloCostos, ModuloCostosInactivo } from '@/components/costos/useModuloCostos';
+import { useModulo, ModuloInactivo } from '@/components/modulos/useModulo';
 import { formatMoney, todayArgentina } from '@/lib/format';
 
 type Cotizacion = {
@@ -51,7 +51,7 @@ function Grafico({ historial }: { historial: Cotizacion[] }) {
 }
 
 export default function DolarPage() {
-  const modulo = useModuloCostos();
+  const modulo = useModulo('costos');
   const { showToast, toastNode } = useToast(6000);
   const [datos, setDatos] = useState<Datos | null>(null);
   const [valores, setValores] = useState<Record<string, string>>({}); // clave: proveedorId o 'general'
@@ -123,7 +123,7 @@ export default function DolarPage() {
   };
 
   if (modulo.cargando) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
-  if (!modulo.activo || !modulo.esDueno) return <ModuloCostosInactivo />;
+  if (!modulo.activo || !modulo.esDueno) return <ModuloInactivo modulo="costos" />;
 
   const historial = datos?.historial ?? [];
 

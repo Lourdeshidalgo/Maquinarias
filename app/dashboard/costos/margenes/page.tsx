@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Percent, Loader2, Save, RefreshCw, Trash2 } from 'lucide-react';
 import { useToast } from '@/components/Toast';
-import { useModuloCostos, ModuloCostosInactivo } from '@/components/costos/useModuloCostos';
+import { useModulo, ModuloInactivo } from '@/components/modulos/useModulo';
 import { formatMoney } from '@/lib/format';
 
 type Config = {
@@ -21,7 +21,7 @@ type Preview = {
 const NIVEL: Record<string, string> = { PRODUCTO: 'del producto', CATEGORIA: 'de la categoría', PROVEEDOR: 'del proveedor', GENERAL: 'general' };
 
 export default function MargenesPage() {
-  const modulo = useModuloCostos();
+  const modulo = useModulo('costos');
   const { showToast, toastNode } = useToast(5000);
   const [datos, setDatos] = useState<Datos | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
@@ -124,7 +124,7 @@ export default function MargenesPage() {
   };
 
   if (modulo.cargando) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
-  if (!modulo.activo || !modulo.esDueno) return <ModuloCostosInactivo />;
+  if (!modulo.activo || !modulo.esDueno) return <ModuloInactivo modulo="costos" />;
   if (!datos || !config) return <div style={{ padding: '2rem', textAlign: 'center' }}>{toastNode}<Loader2 className="spin" /></div>;
 
   const campo = (k: keyof Config, etiqueta: string, ayuda?: string, sufijo = '%') => (

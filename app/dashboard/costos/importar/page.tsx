@@ -4,16 +4,16 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { FileUp, History, Loader2, Scale } from 'lucide-react';
-import { useModuloCostos, ModuloCostosInactivo } from '@/components/costos/useModuloCostos';
+import { useModulo, ModuloInactivo } from '@/components/modulos/useModulo';
 import Carga from './Carga';
 import VistaPrevia from './VistaPrevia';
 
 function Contenido() {
   const id = useSearchParams().get('id');
-  const modulo = useModuloCostos();
+  const modulo = useModulo('costos');
 
   if (modulo.cargando) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
-  if (!modulo.activo || !modulo.esDueno) return <ModuloCostosInactivo />;
+  if (!modulo.activo || !modulo.esDueno) return <ModuloInactivo modulo="costos" />;
 
   return (
     <div>
