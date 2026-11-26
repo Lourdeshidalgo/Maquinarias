@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { getUserId } from '@/lib/tenant';
 import { rutaModuloCostos } from '@/lib/listas/api';
+import { bloquearSinModuloMaquinaria } from '@/lib/modulos';
 import type { MapeoLista } from '@/lib/listas/parseo';
 
 const TIPOS = ['xlsx', 'xls', 'csv', 'pdf'];
@@ -43,6 +44,13 @@ export async function POST(req: NextRequest) {
     const { proveedorId, fechaVigencia, archivoNombre, archivoTipo, archivoUrl, mapeo } = body as {
       proveedorId?: string; fechaVigencia?: string; archivoNombre?: string; archivoTipo?: string; archivoUrl?: string; mapeo?: MapeoLista;
     };
+
+    // Lista marcada como repuestos (desde la pantalla Repuestos o con "Marcar como repuestos"):
+    // necesita también el módulo "Maquinaria y repuestos".
+    if (mapeo?.marcarRepuestos) {
+      const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+      if (bloqueo) return bloqueo;
+    }
 
     if (!proveedorId || !fechaVigencia || !archivoNombre || !archivoTipo || !mapeo) {
       return NextResponse.json({ error: 'Faltan datos de la importación (proveedor, fecha, archivo o mapeo).' }, { status: 400 });

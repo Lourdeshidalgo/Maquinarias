@@ -44,9 +44,12 @@ function tipoArchivo(nombre: string): 'xlsx' | 'xls' | 'csv' | 'pdf' | null {
 
 // modo "repuestos": se carga desde la pantalla Repuestos; los productos quedan como repuestos
 // y se usan los precios del Excel tal cual (precio de lista, efectivo y tarjeta).
-export default function Carga({ empresaId, modo }: { empresaId: string | null; modo?: 'repuestos' }) {
+// conCatalogo: la empresa tiene el módulo "Maquinaria y repuestos" (Catálogo y Repuestos). Sin él no se
+// puede marcar la lista como repuestos (tampoco desde una plantilla guardada).
+export default function Carga({ empresaId, modo, conCatalogo }: { empresaId: string | null; modo?: 'repuestos'; conCatalogo: boolean }) {
   const esRepuestos = modo === 'repuestos';
-  const forzar = (m: MapeoLista): MapeoLista => (esRepuestos ? { ...m, marcarRepuestos: true, talCual: true } : m);
+  const forzar = (m: MapeoLista): MapeoLista =>
+    esRepuestos ? { ...m, marcarRepuestos: true, talCual: true } : conCatalogo ? m : { ...m, marcarRepuestos: false };
   const router = useRouter();
   const { showToast, toastNode } = useToast(5000);
 
@@ -490,7 +493,7 @@ export default function Carga({ empresaId, modo }: { empresaId: string | null; m
                 recomendado={modoRecomendado}
                 onElegir={(m) => (m === 'tabla' ? leerComoTabla(paginasPdf) : leerComo(m))}
               />
-              <AjustesLista mapeo={mapeo} setMapeo={setMapeo} />
+              <AjustesLista mapeo={mapeo} setMapeo={setMapeo} conCatalogo={conCatalogo} />
               <h4 style={{ margin: '0.5rem 0' }}>Así se leyó la lista</h4>
               <TablaMuestra filas={filasAProcesar.slice(0, 10)} />
               <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: '0.4rem' }}>
@@ -568,7 +571,7 @@ export default function Carga({ empresaId, modo }: { empresaId: string | null; m
             ))}
           </div>
 
-          <AjustesLista mapeo={mapeo} setMapeo={setMapeo} />
+          <AjustesLista mapeo={mapeo} setMapeo={setMapeo} conCatalogo={conCatalogo} />
 
           <h4 style={{ margin: '0.5rem 0' }}>Así se va a leer la lista</h4>
           <TablaMuestra filas={filasExtraidas.slice(0, 8)} />
@@ -588,10 +591,11 @@ export default function Carga({ empresaId, modo }: { empresaId: string | null; m
 }
 
 function AjustesLista({
-  mapeo, setMapeo,
+  mapeo, setMapeo, conCatalogo,
 }: {
   mapeo: MapeoLista;
   setMapeo: React.Dispatch<React.SetStateAction<MapeoLista>>;
+  conCatalogo: boolean;
 }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
@@ -625,10 +629,12 @@ function AjustesLista({
         <input type="checkbox" checked={!!mapeo.talCual} onChange={(e) => setMapeo((m) => ({ ...m, talCual: e.target.checked }))} />
         <span>Usar los precios del Excel tal cual (costo = precio de la lista, venta = efectivo)</span>
       </label>
-      <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', alignSelf: 'end', paddingBottom: '0.6rem' }}>
-        <input type="checkbox" checked={!!mapeo.marcarRepuestos} onChange={(e) => setMapeo((m) => ({ ...m, marcarRepuestos: e.target.checked }))} />
-        <span>Marcar como repuestos (aparecen en la pantalla Repuestos)</span>
-      </label>
+      {conCatalogo && (
+        <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', alignSelf: 'end', paddingBottom: '0.6rem' }}>
+          <input type="checkbox" checked={!!mapeo.marcarRepuestos} onChange={(e) => setMapeo((m) => ({ ...m, marcarRepuestos: e.target.checked }))} />
+          <span>Marcar como repuestos (aparecen en la pantalla Repuestos)</span>
+        </label>
+      )}
     </div>
   );
 }

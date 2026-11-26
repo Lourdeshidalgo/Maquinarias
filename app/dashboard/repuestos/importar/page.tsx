@@ -33,7 +33,11 @@ function Contenido() {
         </div>
         <Link href="/dashboard/repuestos" className="btn btn-secondary"><ArrowLeft size={16} /> Volver a Repuestos</Link>
       </div>
-      {id ? <VistaPrevia id={id} modo="repuestos" /> : <Carga empresaId={modulo.empresaId} modo="repuestos" />}
+      {id ? (
+        <VistaPrevia id={id} modo="repuestos" conCatalogo />
+      ) : (
+        <Carga empresaId={modulo.empresaId} modo="repuestos" conCatalogo />
+      )}
     </div>
   );
 }
