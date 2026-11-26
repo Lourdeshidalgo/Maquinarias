@@ -5,7 +5,9 @@
 // Uso (las variables no se guardan en el repo):
 //   EMPRESA_NOMBRE='Maquinarias del Atlántico S.A.' EMPRESA_CUIT=30000000010 \
 //   DUENO_NOMBRE='Dueño' DUENO_EMAIL='usuario@dominio' DUENO_PASSWORD='...' \
-//   [SERVICIO_NUMERO_DESDE=24781] [MODULO_COSTOS=1] npm run crear:empresa
+//   [SERVICIO_NUMERO_DESDE=24781] [MODULO_COSTOS=1] [MODULO_MAQUINARIA=1] npm run crear:empresa
+//
+// MODULO_MAQUINARIA=1 activa Catálogo, Repuestos y Servicio técnico (por defecto queda apagado).
 //
 // No borra ni pisa nada: si el CUIT o el email ya existen, se detiene.
 
@@ -36,6 +38,7 @@ async function main() {
   const condicionIva = process.env.EMPRESA_CONDICION_IVA?.trim() || 'Responsable Inscripto';
   const numeroDesde = process.env.SERVICIO_NUMERO_DESDE ? parseInt(process.env.SERVICIO_NUMERO_DESDE, 10) : null;
   const moduloCostos = process.env.MODULO_COSTOS !== '0';
+  const moduloMaquinaria = process.env.MODULO_MAQUINARIA === '1';
 
   if (cuit.length !== 11) throw new Error('El CUIT tiene que tener 11 dígitos.');
   if (password.length < 10) throw new Error('La contraseña tiene que tener al menos 10 caracteres.');
@@ -48,7 +51,7 @@ async function main() {
   const empresa = await prisma.$transaction(async (tx) => {
     const e = await tx.empresa.create({
       data: {
-        nombre, cuit, condicionIva, estado: 'ACTIVO', moduloCostos,
+        nombre, cuit, condicionIva, estado: 'ACTIVO', moduloCostos, moduloMaquinaria,
         servicioNumeroDesde: Number.isFinite(numeroDesde) ? numeroDesde : null,
         configAfip: { create: { cuit, razonSocial: nombre, condicionIva, puntoVenta: 1, modo: 'demo' } },
         suscripcion: { create: { planId: plan.id, estado: 'authorized', fechaVencimiento: new Date(Date.now() + 3650 * DIA) } },
@@ -64,6 +67,7 @@ async function main() {
 
   console.log(`Empresa creada: ${empresa.nombre} (CUIT ${cuit})`);
   console.log(`Usuario dueño: ${email}`);
+  console.log(`Módulos: costos ${moduloCostos ? 'sí' : 'no'}, maquinaria y repuestos ${moduloMaquinaria ? 'sí' : 'no'}.`);
   if (numeroDesde) console.log(`Las órdenes de servicio siguen desde la N° ${numeroDesde}.`);
 }
 

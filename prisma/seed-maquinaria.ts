@@ -122,6 +122,7 @@ async function main() {
       condicionIva: 'Responsable Inscripto',
       estado: 'ACTIVO',
       moduloCostos: true,
+      moduloMaquinaria: true,
       configAfip: {
         create: { cuit: CUIT_DEMO, razonSocial: 'Campo y Jardín Demo', condicionIva: 'Responsable Inscripto', puntoVenta: 1, modo: 'demo' },
       },
