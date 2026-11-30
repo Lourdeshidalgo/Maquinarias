@@ -49,6 +49,7 @@ model Empresa {
   // Servicio técnico
   ordenesServicio  OrdenServicio[]
   movimientosStock MovimientoStock[]
+  repuestoGrupos   RepuestoGrupo[]
 }
 
 model Usuario {
@@ -217,6 +218,9 @@ model Producto {
   marca               String?
   compatibles         String?                 @db.Text // Equipos o modelos en los que sirve (ej: "Stihl MS 180, MS 250")
   ubicacion           String? // Dónde está en el depósito (estante, cajón)
+  grupoId             String? // Variante de un repuesto (módulo "Maquinaria y repuestos"): el "madre" que agrupa sus versiones
+  grupo               RepuestoGrupo?          @relation(fields: [grupoId], references: [id], onDelete: SetNull)
+  varianteTipo        String? // "Original", "Genérico", "Alternativo" u otro texto libre
   activo              Boolean                 @default(true)
   createdAt           DateTime                @default(now())
   updatedAt           DateTime                @updatedAt
@@ -235,6 +239,24 @@ model Producto {
   @@index([empresaId, proveedorId]) // ranking de productos por proveedor
   @@index([empresaId, esRepuesto])
   @@index([empresaId, soloCatalogo, activo])
+  @@index([empresaId, grupoId])
+}
+
+// Repuesto "madre" (módulo "Maquinaria y repuestos"): agrupa las versiones de un mismo repuesto
+// que se guardan y venden por separado (original, genérico, de otro proveedor). Cada variante es
+// un Producto completo con su stock y su precio.
+model RepuestoGrupo {
+  id        String     @id @default(uuid())
+  empresaId String
+  empresa   Empresa    @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  nombre    String
+  categoria String?
+  imagenUrl String?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  productos Producto[]
+
+  @@index([empresaId])
 }
 
 // Códigos de barra alternativos de un producto (mismo artículo comprado a
