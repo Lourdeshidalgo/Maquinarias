@@ -18,6 +18,12 @@ import { TIPOS_VARIANTE_SUGERIDOS } from '@/lib/stock/variantes';
 // Productos por página en el listado de Stock.
 const PAGE_SIZE = 25;
 
+// Lo que usan las acciones de variantes (módulo de maquinaria) de un producto del listado.
+type ProductoVariante = {
+  id: string; codigo: string; nombre: string; categoria?: string; unidad?: string;
+  ivaPorcentaje?: string | number; varianteTipo?: string | null; soloCatalogo?: boolean;
+};
+
 export default function ProductosPage() {
   const { showToast, toastNode } = useToast();
   const { confirm, confirmNode } = useConfirm();
@@ -41,8 +47,8 @@ export default function ProductosPage() {
   const [filas, setFilas] = useState<FilaStock[]>([]);
   const [soloTengo, setSoloTengo] = useState(false);
   const [movimientosDe, setMovimientosDe] = useState<string | null>(null);
-  const [agruparDe, setAgruparDe] = useState<any>(null);
-  const [varianteDe, setVarianteDe] = useState<any>(null); // producto base de "Agregar variante"
+  const [agruparDe, setAgruparDe] = useState<ProductoVariante | null>(null);
+  const [varianteDe, setVarianteDe] = useState<ProductoVariante | null>(null); // producto base de "Agregar variante"
   const [varianteTipoAdd, setVarianteTipoAdd] = useState('');
   const [ubicacionAdd, setUbicacionAdd] = useState('');
   
@@ -625,14 +631,14 @@ export default function ProductosPage() {
   };
 
   // "Agregar variante": producto nuevo en el mismo grupo; copia nombre, categoría, unidad e IVA.
-  const abrirAgregarVariante = (base: any) => {
+  const abrirAgregarVariante = (base: ProductoVariante) => {
     setVarianteDe(base);
     setCodigo(base.codigo);
     setAddAltCodigos([]);
     setNombre(base.nombre);
     setCategoria(base.categoria || '');
     setUnidad(base.unidad || 'unidad');
-    setIvaPorcentaje(String(parseFloat(base.ivaPorcentaje) || 21));
+    setIvaPorcentaje(String(parseFloat(String(base.ivaPorcentaje)) || 21));
     setPrecioCosto('');
     setPrecioVenta('');
     setStockActual('');
@@ -644,7 +650,7 @@ export default function ProductosPage() {
     setShowAddModal(true);
   };
 
-  const sacarDelGrupo = async (p: any) => {
+  const sacarDelGrupo = async (p: ProductoVariante) => {
     const ok = await confirm({
       title: 'Sacar del grupo',
       message: `«${p.nombre}» va a quedar como un producto suelto, con su stock y su precio. No se borra nada.`,
@@ -659,11 +665,11 @@ export default function ProductosPage() {
 
   const accionesMaquinaria = {
     onEditar: openEditModal,
-    onAjustar: (p: any) => { if (p.soloCatalogo) setTipoAjuste('compra'); openAdjustModal(p); },
+    onAjustar: (p: ProductoVariante) => { if (p.soloCatalogo) setTipoAjuste('compra'); openAdjustModal(p); },
     onEliminar: handleDeleteProduct,
-    onMovimientos: (p: any) => setMovimientosDe(p.id),
+    onMovimientos: (p: ProductoVariante) => setMovimientosDe(p.id),
     onAgregarVariante: abrirAgregarVariante,
-    onAgrupar: (p: any) => setAgruparDe(p),
+    onAgrupar: (p: ProductoVariante) => setAgruparDe(p),
     onSacarDelGrupo: sacarDelGrupo,
   };
 

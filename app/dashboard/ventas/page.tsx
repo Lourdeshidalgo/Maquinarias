@@ -9,19 +9,33 @@ import { requiereIdentificacion, mensajeIdentificacion } from '@/lib/identificac
 import { useConfirm } from '@/components/ConfirmDialog';
 import { masBarataConStock } from '@/lib/stock/variantes';
 
+// Producto del buscador del POS (/api/tenant/pos/productos). Los Decimal llegan como texto.
+type ProductoPOS = {
+  id: string; codigo: string; nombre: string; categoria: string; unidad: string;
+  precioVenta: string; ivaPorcentaje: string; stockActual: string; talles?: string[]; imagenUrl?: string | null;
+  costoActualizadoAt?: string; soloCatalogo?: boolean; codigoFabricante?: string | null; ubicacion?: string | null;
+  codigos?: { id: string; codigo: string }[];
+  // Módulo de maquinaria: rojo y variantes
+  grupoId?: string | null; varianteTipo?: string | null; rojo?: boolean; tipo?: string; venderPrimero?: boolean;
+};
+type FilaPOS =
+  | { tipo: 'producto'; producto: ProductoPOS }
+  | { tipo: 'grupo'; grupo: { id: string; nombre: string }; rojo: boolean; variantes: ProductoPOS[] };
+type Variantes = Record<string, ProductoPOS[]>;
+
 export default function PosPage() {
   // Productos ya vistos (resultados de búsqueda y escaneos), para el carrito y los avisos.
   // La búsqueda es en el servidor: con las listas de muchos proveedores son miles de productos.
   const [productos, setProductos] = useState<any[]>([]);
   const [productosCargadosAt, setProductosCargadosAt] = useState(0); // para calcular la antigüedad del costo sin Date.now() en el render
   const [search, setSearch] = useState('');
-  const [filas, setFilas] = useState<any[]>([]); // renglones de la búsqueda: producto suelto o repuesto con variantes
+  const [filas, setFilas] = useState<FilaPOS[]>([]); // renglones de la búsqueda: producto suelto o repuesto con variantes
   const [paginaBusqueda, setPaginaBusqueda] = useState({ page: 1, totalPages: 1 });
   const [buscando, setBuscando] = useState(false);
   // Módulo "Maquinaria y repuestos": se ven también los productos en rojo y las variantes juntas
   const [conModulo, setConModulo] = useState(false);
   const [esDueno, setEsDueno] = useState(false);
-  const [eleccionEscaner, setEleccionEscaner] = useState<{ codigo: string; opciones: any[]; variantes: Record<string, any[]> } | null>(null);
+  const [eleccionEscaner, setEleccionEscaner] = useState<{ codigo: string; opciones: ProductoPOS[]; variantes: Variantes } | null>(null);
   const { confirm, confirmNode } = useConfirm();
   
   // POS Cart State
@@ -76,7 +90,7 @@ export default function PosPage() {
   };
 
   // Guarda los productos vistos (los nuevos pisan a los viejos: stock y precio al día).
-  const recordarProductos = (lista: any[]) => {
+  const recordarProductos = (lista: ProductoPOS[]) => {
     if (!lista.length) return;
     setProductos((prev) => {
       const m = new Map(prev.map((p) => [p.id, p]));
@@ -85,7 +99,7 @@ export default function PosPage() {
     });
     setProductosCargadosAt(Date.now());
   };
-  const productosDeFilas = (fs: any[]) => fs.flatMap((f) => (f.tipo === 'grupo' ? f.variantes : [f.producto]));
+  const productosDeFilas = (fs: FilaPOS[]) => fs.flatMap((f) => (f.tipo === 'grupo' ? f.variantes : [f.producto]));
 
   /** Busca en el servidor (página 1 reemplaza los resultados; las siguientes se agregan). */
   const buscarProductos = async (texto: string, page = 1) => {
@@ -96,7 +110,7 @@ export default function PosPage() {
       const r = await fetch(`/api/tenant/pos/productos?${params}`);
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'No se pudo buscar.');
-      const nuevas = Array.isArray(d.filas) ? d.filas : [];
+      const nuevas: FilaPOS[] = Array.isArray(d.filas) ? d.filas : [];
       setFilas((prev) => (page === 1 ? nuevas : [...prev, ...nuevas]));
       setPaginaBusqueda({ page: d.page || page, totalPages: d.totalPages || 1 });
       setConModulo(!!d.conModulo);
@@ -170,21 +184,6 @@ export default function PosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
-  // ?agregar=ID: "Agregar a la venta" desde el despiece
-  useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('agregar');
-    if (!id) return;
-    (async () => {
-      const r = await fetch(`/api/tenant/pos/productos?id=${encodeURIComponent(id)}`);
-      const d = await r.json().catch(() => null);
-      const p = d?.coincidencias?.[0];
-      window.history.replaceState(null, '', '/dashboard/ventas');
-      if (!p) return;
-      recordarProductos([p]);
-      await addToCart(p, null, { variantes: p.grupoId ? d.variantes?.[p.grupoId] : undefined });
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // ?orden=ID: cargar una orden de servicio técnico para cobrarla (solo con el módulo
   // "Maquinaria y repuestos"; sin él se ignora el parámetro y no aparece nada del cobro).
@@ -283,7 +282,7 @@ export default function PosPage() {
    * Módulo de maquinaria: lo que el sistema dice que no hay solo lo puede agregar el dueño,
    * confirmando (al cobrar se corrige el stock y queda en los movimientos). true = se puede seguir.
    */
-  const permitirSinStock = async (product: any, disponible: number) => {
+  const permitirSinStock = async (product: ProductoPOS, disponible: number) => {
     if (!conModulo || !esDueno) {
       showToast(`Stock insuficiente. Disponible: ${disponible} ${product.unidad}`);
       return false;
@@ -295,7 +294,8 @@ export default function PosPage() {
     });
   };
 
-  const addToCart = async (product: any, talle?: string | null, extra: { variantes?: any[] } = {}) => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- también recibe el producto pendiente de talle (sin tipar)
+  const addToCart = async (product: any, talle?: string | null, extra: { variantes?: ProductoPOS[] } = {}) => {
     if (carritoBloqueadoPorOrden()) return;
     if (cajaCerrada.cerrado) {
       showToast('La caja de hoy ya tiene Cierre Z emitido. No se pueden registrar más ventas en esta jornada.');
@@ -361,6 +361,22 @@ export default function PosPage() {
     }
   };
 
+  // ?agregar=ID: "Agregar a la venta" desde el despiece
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('agregar');
+    if (!id) return;
+    (async () => {
+      const r = await fetch(`/api/tenant/pos/productos?id=${encodeURIComponent(id)}`);
+      const d = await r.json().catch(() => null);
+      const p: ProductoPOS | undefined = d?.coincidencias?.[0];
+      window.history.replaceState(null, '', '/dashboard/ventas');
+      if (!p) return;
+      recordarProductos([p]);
+      await addToCart(p, null, { variantes: p.grupoId ? d.variantes?.[p.grupoId] : undefined });
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Permite cambiar el talle de un ítem ya cargado en el carrito.
   const updateCartTalle = (productoId: string, talleActual: string | null, nuevoTalle: string) => {
     if (carritoBloqueadoPorOrden()) return;
@@ -382,9 +398,9 @@ export default function PosPage() {
   const buscarPorCodigo = async (code: string) => {
     const r = await fetch(`/api/tenant/pos/productos?codigo=${encodeURIComponent(code.trim())}`);
     const d = await r.json().catch(() => null);
-    if (!r.ok || !d) return { coincidencias: [] as any[], variantes: {} as Record<string, any[]> };
+    if (!r.ok || !d) return { coincidencias: [] as ProductoPOS[], variantes: {} as Variantes };
     recordarProductos(d.coincidencias || []);
-    return { coincidencias: (d.coincidencias || []) as any[], variantes: (d.variantes || {}) as Record<string, any[]> };
+    return { coincidencias: (d.coincidencias || []) as ProductoPOS[], variantes: (d.variantes || {}) as Variantes };
   };
 
   const flashFeedback = (ok: boolean, msg: string) => {
@@ -673,7 +689,7 @@ export default function PosPage() {
   };
 
   // Tarjeta de producto del buscador. En rojo (módulo de maquinaria): sin stock o solo de catálogo.
-  const tarjetaProducto = (p: any, variantes?: any[]) => {
+  const tarjetaProducto = (p: ProductoPOS, variantes?: ProductoPOS[]) => {
     const rojo = !!p.rojo;
     const deshabilitada = cajaCerrada.cerrado || p.soloCatalogo;
     return (
@@ -743,7 +759,7 @@ export default function PosPage() {
             </div>
             <div className="modal-body">
               <p style={{ marginTop: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>Elegí cuál agregar:</p>
-              {eleccionEscaner.opciones.map((o: any) => (
+              {eleccionEscaner.opciones.map((o) => (
                 <button
                   key={o.id} type="button" className="btn btn-secondary"
                   style={{ display: 'flex', justifyContent: 'space-between', width: '100%', marginBottom: 6, textAlign: 'left', color: o.rojo ? '#b91c1c' : undefined }}
@@ -864,7 +880,7 @@ export default function PosPage() {
                       {f.grupo.nombre} · {f.variantes.length} variantes{f.rojo ? ' · sin stock' : ''}
                     </div>
                     <div className="pos-products-grid" style={{ padding: 0, overflow: 'visible' }}>
-                      {f.variantes.map((v: any) => tarjetaProducto(v, f.variantes))}
+                      {f.variantes.map((v) => tarjetaProducto(v, f.variantes))}
                     </div>
                   </div>
                 ) : (
