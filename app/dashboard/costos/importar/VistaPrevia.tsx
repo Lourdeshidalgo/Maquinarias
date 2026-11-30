@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Loader2, Search, Link2, Plus, EyeOff, AlertTriangle, CheckCircle2, Trash2 } from 'lucide-react';
+import { Loader2, Search, Link2, Plus, EyeOff, AlertTriangle, CheckCircle2, Trash2, Layers } from 'lucide-react';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { formatMoney } from '@/lib/format';
@@ -13,6 +13,7 @@ type Item = {
   error: string | null; costoListaAnterior: number | null; variacionPct: number | null;
   producto: { id: string; codigo: string; nombre: string; precioCosto: number; precioVenta: number } | null;
   sugerencia: { id: string; codigo: string; nombre: string; proveedor: string | null } | null;
+  varianteDe?: { id: string; codigo: string; nombre: string } | null; // accion VARIANTE (módulo de maquinaria)
   afectaVigente: boolean; costoNuevo: number | null; precioNuevo: number | null; recargo: number | null; bajoMinimo: boolean;
 };
 type Contadores = { subas: number; bajas: number; sinCambios: number; nuevos: number; faltantes: number; errores: number; alertas: number; seleccionados: number };
@@ -356,6 +357,9 @@ function AccionesNuevo({ item, editable, conCatalogo, onPatch, onVincular }: {
   item: Item; editable: boolean; conCatalogo: boolean; onPatch: (b: Record<string, unknown>) => Promise<boolean>; onVincular: () => void;
 }) {
   if (!editable) {
+    if (item.accion === 'VARIANTE' && item.varianteDe) {
+      return <span style={{ color: 'var(--text-muted)' }}>Variante de «{item.varianteDe.nombre}»</span>;
+    }
     const seCrea = conCatalogo ? 'Entra al catálogo' : 'Se crea';
     return <span style={{ color: 'var(--text-muted)' }}>{item.accion === 'CREAR' && item.seleccionado ? seCrea : 'No existe'}</span>;
   }
@@ -379,6 +383,15 @@ function AccionesNuevo({ item, editable, conCatalogo, onPatch, onVincular }: {
             >
               <Plus size={14} /> No, es otro producto
             </button>
+            {conCatalogo && (
+              <button
+                type="button" className={`btn btn-sm ${item.accion === 'VARIANTE' ? 'btn-primary' : 'btn-secondary'}`}
+                title="Se crea como otra versión del mismo repuesto, con su propio stock, proveedor y precio"
+                onClick={() => onPatch({ ids: [item.id], accion: 'VARIANTE', productoId: item.sugerencia!.id })}
+              >
+                <Layers size={14} /> Es una variante
+              </button>
+            )}
           </div>
         </div>
       )}

@@ -605,7 +605,7 @@ model ImportacionItem {
   variacionPct         Decimal?         @db.Decimal(9, 2)
   estado               String // 'SUBA' | 'BAJA' | 'IGUAL' | 'NUEVO' | 'FALTANTE' | 'ERROR'
   alerta               Boolean          @default(false) // Variación fuera de lo normal: revisar
-  accion               String           @default("APLICAR") // 'APLICAR' | 'CREAR' | 'VINCULAR' | 'IGNORAR'
+  accion               String           @default("APLICAR") // 'APLICAR' | 'CREAR' | 'VINCULAR' | 'VARIANTE' | 'IGNORAR'
   seleccionado         Boolean          @default(true)
   error                String?
   // Estado anterior, guardado al aplicar para poder deshacer la importación

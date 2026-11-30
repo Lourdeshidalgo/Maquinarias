@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { rutaModuloCostos } from '@/lib/listas/api';
 import { recontar } from '@/lib/listas/importacion';
+import { bloquearSinModuloMaquinaria } from '@/lib/modulos';
 
 const FILTROS: Record<string, Prisma.ImportacionItemWhereInput> = {
   TODOS: {},
@@ -18,6 +19,7 @@ const FILTROS: Record<string, Prisma.ImportacionItemWhereInput> = {
 //   { filtro: 'SUBA', seleccionado: boolean }          → marcar/desmarcar todo un filtro
 //   { ids: [id], accion: 'CREAR' | 'IGNORAR' }         → qué hacer con un producto nuevo
 //   { ids: [id], accion: 'VINCULAR', productoId }      → vincular a un producto existente
+//   { ids: [id], accion: 'VARIANTE', productoId }      → crearlo como variante de ese producto (módulo de maquinaria)
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   return rutaModuloCostos(req, async (empresaId) => {
     const { id } = await params;
@@ -46,7 +48,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         return NextResponse.json({ error: 'Solo los productos nuevos se pueden crear, vincular o ignorar.' }, { status: 400 });
       }
 
-      if (body.accion === 'VINCULAR') {
+      if (body.accion === 'VARIANTE') {
+        const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+        if (bloqueo) return bloqueo;
+        const producto = body.productoId
+          ? await prisma.producto.findFirst({ where: { id: body.productoId, empresaId, activo: true }, select: { id: true } })
+          : null;
+        if (!producto) return NextResponse.json({ error: 'Elegí el producto del que es variante.' }, { status: 400 });
+        await prisma.importacionItem.update({
+          where: { id: item.id },
+          data: { accion: 'VARIANTE', productoId: producto.id, seleccionado: true },
+        });
+      } else if (body.accion === 'VINCULAR') {
         const producto = body.productoId
           ? await prisma.producto.findFirst({ where: { id: body.productoId, empresaId, activo: true }, select: { id: true } })
           : null;
