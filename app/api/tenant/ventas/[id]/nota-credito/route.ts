@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { emitirFactura } from '@/lib/afip';
 import { getTenantId, getUserId } from '@/lib/tenant';
+import { sumarStock } from '@/lib/stock/movimientos';
 
 function getCreditNoteType(tipoComprobante: string) {
   switch (tipoComprobante) {
@@ -157,15 +158,6 @@ export async function POST(
     }
 
     const result = await prisma.$transaction(async (tx) => {
-      for (const item of invoiceItems) {
-        await tx.producto.update({
-          where: { id: item.productoId },
-          data: {
-            stockActual: { increment: item.cantidad },
-          },
-        });
-      }
-
       const creditNote = await tx.venta.create({
         data: {
           empresaId,
@@ -197,6 +189,15 @@ export async function POST(
           items: true,
         },
       });
+
+      // Lo anulado vuelve al stock (con su movimiento, vinculado a la nota de crédito)
+      for (const item of invoiceItems) {
+        await sumarStock(
+          tx,
+          { empresaId, productoId: item.productoId, tipo: 'ANULACION', usuarioId, ventaId: creditNote.id, detalle: `Anula ${original.tipoComprobante} ${String(original.puntoVenta).padStart(4, '0')}-${String(original.numeroComprobante).padStart(8, '0')}` },
+          item.cantidad
+        );
+      }
 
       if (original.formaPago === 'Cuenta Corriente') {
         const clientAfterUpdate = await tx.cliente.update({

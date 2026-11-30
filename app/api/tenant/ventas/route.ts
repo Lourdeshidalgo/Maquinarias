@@ -5,6 +5,7 @@ import { requiereIdentificacion, mensajeIdentificacion } from '@/lib/identificac
 import { getTenantId, getUserId } from '@/lib/tenant';
 import { ErrorServicio, lineasParaCobro, marcarEntregadaPorVenta, type LineaCobro } from '@/lib/servicio/ordenes';
 import { bloquearSinModuloMaquinaria } from '@/lib/modulos';
+import { sumarStock } from '@/lib/stock/movimientos';
 
 function getBusinessDay(date = new Date()) {
   const day = date.toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
@@ -561,18 +562,7 @@ export async function POST(req: NextRequest) {
 
     // 10. Perform DB transaction (Save Sale, Deduct Stock, Update CC if needed)
     const result = await prisma.$transaction(async (tx) => {
-      // 10.1 Deduct stock
-      for (const item of invoiceItems) {
-        if (item.descontarStock === false) continue; // ya apartado por la orden de servicio / mano de obra
-        await tx.producto.update({
-          where: { id: item.productoId },
-          data: {
-            stockActual: { decrement: item.cantidad },
-          },
-        });
-      }
-
-      // 10.2 Create Sale record
+      // 10.1 Create Sale record
       const sale = await tx.venta.create({
         data: {
           empresaId,
@@ -608,6 +598,12 @@ export async function POST(req: NextRequest) {
           cliente: true,
         },
       });
+
+      // 10.2 Descontar el stock (con su movimiento, vinculado a la venta)
+      for (const item of invoiceItems) {
+        if (item.descontarStock === false) continue; // ya apartado por la orden de servicio / mano de obra
+        await sumarStock(tx, { empresaId, productoId: item.productoId, tipo: 'VENTA', usuarioId, ventaId: sale.id }, -item.cantidad);
+      }
 
       // 10.3 Update current account if sold on credit
       if (formaPago === 'Cuenta Corriente') {

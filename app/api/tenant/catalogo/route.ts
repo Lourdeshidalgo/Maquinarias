@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { getTenantId } from '@/lib/tenant';
+import { getTenantId, getUserId } from '@/lib/tenant';
+import { sumarStock } from '@/lib/stock/movimientos';
 import { filtroBusquedaProducto } from '@/lib/productos-busqueda';
 import { obtenerConfigCostos } from '@/lib/costos-db';
 import { precioCredito } from '@/lib/costos';
@@ -111,12 +112,19 @@ export async function POST(req: NextRequest) {
     const { productoId, cantidad } = await req.json();
     const qty = cantidadValida(cantidad);
     if (qty === null) return NextResponse.json({ error: 'Ingresá una cantidad de 0 o más.' }, { status: 400 });
-    const prod = await prisma.producto.findFirst({ where: { id: String(productoId || ''), empresaId, activo: true }, select: { id: true } });
+    const prod = await prisma.producto.findFirst({
+      where: { id: String(productoId || ''), empresaId, activo: true },
+      select: { id: true, soloCatalogo: true },
+    });
     if (!prod) return NextResponse.json({ error: 'Producto no encontrado.' }, { status: 404 });
-    const actualizado = await prisma.producto.update({
-      where: { id: prod.id },
-      data: { soloCatalogo: false, stockActual: { increment: qty } },
-      select: { id: true, nombre: true, stockActual: true, soloCatalogo: true },
+    const actualizado = await prisma.$transaction(async (tx) => {
+      await sumarStock(
+        tx,
+        { empresaId, productoId: prod.id, tipo: prod.soloCatalogo ? 'PASO_A_STOCK' : 'INGRESO', usuarioId: getUserId(req) },
+        qty,
+        { soloCatalogo: false }
+      );
+      return tx.producto.findUniqueOrThrow({ where: { id: prod.id }, select: { id: true, nombre: true, stockActual: true, soloCatalogo: true } });
     });
     return NextResponse.json({ ...actualizado, stockActual: n(actualizado.stockActual) });
   } catch (error) {

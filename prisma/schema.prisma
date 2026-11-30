@@ -47,7 +47,8 @@ model Empresa {
   preciosSugeridos      PrecioSugerido[]
 
   // Servicio técnico
-  ordenesServicio OrdenServicio[]
+  ordenesServicio  OrdenServicio[]
+  movimientosStock MovimientoStock[]
 }
 
 model Usuario {
@@ -67,6 +68,7 @@ model Usuario {
   importacionesLista ImportacionLista[]
   cotizaciones       Cotizacion[]
   eventosServicio    OrdenServicioEvento[]
+  movimientosStock   MovimientoStock[]
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
 }
@@ -226,6 +228,7 @@ model Producto {
   historialCostos     HistorialCosto[]
   preciosSugeridos    PrecioSugerido[]
   itemsServicio       OrdenServicioItem[]
+  movimientosStock    MovimientoStock[]
 
   @@unique([empresaId, codigo])
   @@index([empresaId, activo]) // listados de productos activos (Stock, POS, reportes)
@@ -751,4 +754,27 @@ model OrdenServicioEvento {
   createdAt      DateTime      @default(now())
 
   @@index([ordenId, createdAt])
+}
+
+// Historia del stock de cada producto: cada cambio de stockActual deja un movimiento en la
+// misma transacción (ver lib/stock/movimientos.ts). Se registra para todas las empresas; la
+// pantalla se ve solo con el módulo "Maquinaria y repuestos".
+model MovimientoStock {
+  id              String   @id @default(uuid())
+  empresaId       String
+  empresa         Empresa  @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  productoId      String
+  producto        Producto @relation(fields: [productoId], references: [id], onDelete: Cascade)
+  fecha           DateTime @default(now())
+  usuarioId       String?
+  usuario         Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  tipo            String // VENTA | ANULACION | SERVICIO_DESCUENTO | SERVICIO_DEVOLUCION | INGRESO | EGRESO | AJUSTE | CORRECCION | ALTA | PASO_A_STOCK
+  cantidad        Decimal  @db.Decimal(10, 3) // Con signo: + entra, − sale
+  stockResultante Decimal  @db.Decimal(10, 3) // Cómo quedó el stock después del movimiento
+  ventaId         String? // Origen (sin FK: el movimiento sobrevive aunque se borre el origen)
+  ordenServicioId String?
+  importacionId   String?
+  detalle         String?
+
+  @@index([empresaId, productoId, fecha])
 }

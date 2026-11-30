@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { sumarStock } from '@/lib/stock/movimientos';
 import { ESTADOS_COBRABLES, ESTADOS_CON_STOCK, FORMAS_PAGO_SENA, TIPOS_ORDEN, MODALIDADES, infoEstado, totalesServicio, transicionesDe, type EstadoServicio } from '@/lib/servicio/estados';
 
 // Lógica de servidor de las órdenes de servicio técnico. Todo filtra por
@@ -97,18 +98,25 @@ function consumo(items: { tipo: string; productoId: string | null; cantidad: { t
   return m;
 }
 
-/** Mueve el stock: positivo descuenta, negativo devuelve. Devuelve los que quedan en negativo. */
-async function moverStock(db: Db, empresaId: string, delta: Map<string, number>) {
+/**
+ * Mueve el stock: positivo descuenta, negativo devuelve. Cada cambio deja su movimiento
+ * vinculado a la orden. Devuelve los que quedan en negativo.
+ */
+async function moverStock(db: Db, empresaId: string, delta: Map<string, number>, origen: { ordenId: string; usuarioId: string | null }) {
   const enNegativo: { nombre: string; stock: number }[] = [];
   for (const [productoId, cantidad] of delta) {
     if (Math.abs(cantidad) < 0.0005) continue;
-    const p = await db.producto.update({
-      where: { id: productoId },
-      data: { stockActual: { decrement: cantidad } },
-      select: { nombre: true, stockActual: true, empresaId: true },
-    });
-    if (p.empresaId !== empresaId) throw new ErrorServicio('Producto inválido.');
-    if (cantidad > 0 && p.stockActual.toNumber() < 0) enNegativo.push({ nombre: p.nombre, stock: p.stockActual.toNumber() });
+    const p = await db.producto.findFirst({ where: { id: productoId, empresaId }, select: { nombre: true } });
+    if (!p) throw new ErrorServicio('Producto inválido.');
+    const stock = await sumarStock(
+      db,
+      {
+        empresaId, productoId, usuarioId: origen.usuarioId, ordenServicioId: origen.ordenId,
+        tipo: cantidad > 0 ? 'SERVICIO_DESCUENTO' : 'SERVICIO_DEVOLUCION',
+      },
+      -cantidad
+    );
+    if (cantidad > 0 && stock < 0) enNegativo.push({ nombre: p.nombre, stock });
   }
   return enNegativo;
 }
@@ -208,7 +216,7 @@ export async function actualizarOrden(empresaId: string, id: string, usuarioId: 
         const despues = consumo(nuevos);
         const delta = new Map<string, number>();
         for (const k of new Set([...antes.keys(), ...despues.keys()])) delta.set(k, (despues.get(k) ?? 0) - (antes.get(k) ?? 0));
-        enNegativo = await moverStock(tx, empresaId, delta);
+        enNegativo = await moverStock(tx, empresaId, delta, { ordenId: id, usuarioId });
         if ([...delta.values()].some((v) => Math.abs(v) > 0.0005)) {
           await tx.ordenServicioEvento.create({
             data: { ordenId: id, estadoAnterior: orden.estado, estadoNuevo: orden.estado, detalle: 'Cambiaron los repuestos: se ajustó el stock', usuarioId },
@@ -244,10 +252,10 @@ export async function cambiarEstado(empresaId: string, id: string, usuarioId: st
     let enNegativo: { nombre: string; stock: number }[] = [];
     let notaStock = '';
     if (necesitaStock && !orden.stockDescontado && uso.size) {
-      enNegativo = await moverStock(tx, empresaId, uso);
+      enNegativo = await moverStock(tx, empresaId, uso, { ordenId: id, usuarioId });
       notaStock = 'Se descontaron los repuestos del stock';
     } else if (!necesitaStock && orden.stockDescontado && uso.size) {
-      await moverStock(tx, empresaId, new Map([...uso].map(([k, v]) => [k, -v])));
+      await moverStock(tx, empresaId, new Map([...uso].map(([k, v]) => [k, -v])), { ordenId: id, usuarioId });
       notaStock = 'Los repuestos volvieron al stock';
     }
 

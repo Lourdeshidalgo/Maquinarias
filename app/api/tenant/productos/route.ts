@@ -9,6 +9,7 @@ import { fijarListaUsdProducto } from '@/lib/costos-dolar';
 import { cargarCotizaciones } from '@/lib/costos-db';
 import { cotizacionPara } from '@/lib/costos';
 import { filtroBusquedaProducto } from '@/lib/productos-busqueda';
+import { diferenciaStock, registrarMovimiento, type TipoMovimiento } from '@/lib/stock/movimientos';
 
 const CAMPOS_COSTO = ['precioCosto', 'costoPackaging', 'costoEnvio'] as const;
 type CampoCosto = (typeof CAMPOS_COSTO)[number];
@@ -400,6 +401,12 @@ export async function POST(req: NextRequest) {
         if (altCodes.length) {
           await replaceAltCodes(updated.id, altCodes);
         }
+        await registrarMovimiento(
+          tx,
+          { empresaId, productoId: updated.id, tipo: 'ALTA', usuarioId: getUserId(req), detalle: 'Producto dado de alta otra vez' },
+          diferenciaStock(existing.stockActual, updated.stockActual),
+          updated.stockActual.toNumber()
+        );
         await efectosModuloCostos(tx, req, empresaId, existing, updated);
         return updated;
       });
@@ -438,6 +445,10 @@ export async function POST(req: NextRequest) {
         codigos: altCodes.length ? { create: altCodes.map((codigo) => ({ codigo })) } : undefined,
       },
       });
+      await registrarMovimiento(
+        tx, { empresaId, productoId: creado.id, tipo: 'ALTA', usuarioId: getUserId(req) },
+        creado.stockActual.toNumber(), creado.stockActual.toNumber()
+      );
       await efectosModuloCostos(tx, req, empresaId, null, creado);
       return creado;
     });
@@ -486,6 +497,7 @@ export async function PUT(req: NextRequest) {
     if (precioCosto !== undefined) updateData.precioCosto = parseFloat(precioCosto) || 0;
 
     // Handle stock adjustments
+    const TIPO_AJUSTE: Record<string, TipoMovimiento> = { compra: 'INGRESO', merma: 'EGRESO', ajuste: 'AJUSTE' };
     if (tipoAjuste && cantidad !== undefined) {
       const qty = parseFloat(cantidad) || 0;
       const currentStock = prod.stockActual.toNumber();
@@ -511,6 +523,14 @@ export async function PUT(req: NextRequest) {
           },
         },
       });
+      if (updateData.stockActual !== undefined && TIPO_AJUSTE[tipoAjuste]) {
+        await registrarMovimiento(
+          tx,
+          { empresaId, productoId: id, tipo: TIPO_AJUSTE[tipoAjuste], usuarioId: getUserId(req), detalle: typeof body.motivo === 'string' ? body.motivo : null },
+          diferenciaStock(prod.stockActual, actualizado.stockActual),
+          actualizado.stockActual.toNumber()
+        );
+      }
       await efectosModuloCostos(tx, req, empresaId, prod, actualizado);
       return actualizado;
     });
@@ -632,6 +652,11 @@ export async function PATCH(req: NextRequest) {
         where: { id },
         data,
       });
+      // Edición directa del número de stock
+      await registrarMovimiento(
+        tx, { empresaId, productoId: id, tipo: 'CORRECCION', usuarioId: getUserId(req) },
+        diferenciaStock(prod.stockActual, updated.stockActual), updated.stockActual.toNumber()
+      );
       await efectosModuloCostos(tx, req, empresaId, prod, updated);
 
       // Replace alternative codes only when explicitly provided
