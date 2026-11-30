@@ -16,6 +16,7 @@ export type ItemEntrada = {
   tipo: string;
   productoId?: string | null;
   proveedorId?: string | null; // Proveedor elegido para el repuesto (opcional)
+  aPedir?: boolean; // Repuesto a pedir al proveedor: se presupuesta pero no descuenta stock
   descripcion?: string;
   cantidad: number | string;
   precioUnitario: number | string;
@@ -54,7 +55,7 @@ const texto = (v: unknown, max = 500) => {
 async function normalizarItems(db: Db, empresaId: string, items: ItemEntrada[]) {
   const ids = items.filter((i) => i.tipo === 'REPUESTO' && i.productoId).map((i) => i.productoId as string);
   const productos = ids.length
-    ? await db.producto.findMany({ where: { empresaId, id: { in: ids } }, select: { id: true, nombre: true, ivaPorcentaje: true } })
+    ? await db.producto.findMany({ where: { empresaId, id: { in: ids } }, select: { id: true, nombre: true, ivaPorcentaje: true, soloCatalogo: true } })
     : [];
   const porId = new Map(productos.map((p) => [p.id, p]));
   const idsProv = items.filter((i) => i.tipo === 'REPUESTO' && i.proveedorId).map((i) => i.proveedorId as string);
@@ -71,6 +72,7 @@ async function normalizarItems(db: Db, empresaId: string, items: ItemEntrada[]) 
     if (!Number.isFinite(precio) || precio < 0) throw new ErrorServicio('Revisá los precios del presupuesto.');
     let productoId: string | null = null;
     let proveedorId: string | null = null;
+    let aPedir = false;
     let descripcion = texto(i.descripcion, 250);
     let iva = 21;
     if (tipo === 'REPUESTO') {
@@ -81,17 +83,19 @@ async function normalizarItems(db: Db, empresaId: string, items: ItemEntrada[]) 
       proveedorId = i.proveedorId && provValidos.has(i.proveedorId) ? i.proveedorId : null;
       descripcion = descripcion || p.nombre;
       iva = p.ivaPorcentaje.toNumber();
+      // Lo que es solo de catálogo no está en el local: siempre se pide al proveedor.
+      aPedir = p.soloCatalogo || !!i.aPedir;
     }
     if (!descripcion) throw new ErrorServicio('Cada ítem necesita una descripción.');
-    return { tipo, productoId, proveedorId, descripcion, cantidad, precioUnitario: Math.round(precio), ivaPorcentaje: iva, posicion };
+    return { tipo, productoId, proveedorId, descripcion, cantidad, precioUnitario: Math.round(precio), ivaPorcentaje: iva, posicion, aPedir };
   });
 }
 
-/** Cantidad de cada repuesto que usa la orden (productoId → cantidad). */
-function consumo(items: { tipo: string; productoId: string | null; cantidad: { toNumber(): number } | number }[]) {
+/** Cantidad de cada repuesto que usa la orden (productoId → cantidad). Los "a pedir" no cuentan. */
+function consumo(items: { tipo: string; productoId: string | null; aPedir?: boolean; cantidad: { toNumber(): number } | number }[]) {
   const m = new Map<string, number>();
   for (const i of items) {
-    if (i.tipo !== 'REPUESTO' || !i.productoId) continue;
+    if (i.tipo !== 'REPUESTO' || !i.productoId || i.aPedir) continue;
     const q = typeof i.cantidad === 'number' ? i.cantidad : i.cantidad.toNumber();
     m.set(i.productoId, (m.get(i.productoId) ?? 0) + q);
   }
@@ -324,7 +328,7 @@ export async function lineasParaCobro(empresaId: string, ordenId: string) {
     cantidad: i.cantidad.toNumber(),
     precioUnitario: i.precioUnitario.toNumber(),
     // Los repuestos se descontaron al aceptar; la mano de obra no tiene stock.
-    descontarStock: i.tipo === 'REPUESTO' && !orden.stockDescontado,
+    descontarStock: i.tipo === 'REPUESTO' && !orden.stockDescontado && !i.aPedir,
   }));
   return { orden, lineas, sena };
 }

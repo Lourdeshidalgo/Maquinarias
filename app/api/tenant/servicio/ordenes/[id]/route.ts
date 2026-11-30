@@ -27,7 +27,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     const items = orden.items.map((i) => ({
       id: i.id, tipo: i.tipo, productoId: i.productoId, proveedorId: i.proveedorId, proveedor: i.proveedor?.nombre ?? null, descripcion: i.descripcion, cantidad: n(i.cantidad),
-      precioUnitario: n(i.precioUnitario), ivaPorcentaje: n(i.ivaPorcentaje),
+      precioUnitario: n(i.precioUnitario), ivaPorcentaje: n(i.ivaPorcentaje), aPedir: i.aPedir,
       codigo: i.producto?.codigo ?? null,
       // Stock disponible para este repuesto (si ya está descontado por esta orden, se suma lo apartado)
       stockDisponible: i.producto ? n(i.producto.stockActual) + (orden.stockDescontado ? n(i.cantidad) : 0) : null,

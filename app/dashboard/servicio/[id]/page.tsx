@@ -13,6 +13,7 @@ import { formatMoney } from '@/lib/format';
 type Item = {
   key: string; tipo: 'REPUESTO' | 'MANO_OBRA' | 'OTRO'; productoId: string | null; descripcion: string; cantidad: string; precioUnitario: string;
   codigo?: string | null; stockDisponible?: number | null; proveedorId?: string | null; proveedor?: string | null;
+  aPedir?: boolean; // repuesto a pedir al proveedor: no descuenta stock
 };
 type Datos = {
   clienteId: string | null; clienteNombre: string; clienteTelefono: string; equipoTipo: string; equipoMarca: string; equipoModelo: string;
@@ -29,6 +30,8 @@ type OpcionProveedor = { proveedorId: string | null; proveedor: string | null; p
 type ProductoBusqueda = {
   id: string; codigo: string; nombre: string; precioVenta: number; stockActual: number; esRepuesto?: boolean; soloCatalogo?: boolean; codigoFabricante?: string | null;
   marca?: string | null; compatibles?: string | null; ubicacion?: string | null; opciones: OpcionProveedor[];
+  // Variantes (módulo de maquinaria): las de un mismo repuesto vienen juntas
+  grupoId?: string | null; grupoNombre?: string | null; tipo?: string; venderPrimero?: boolean; rojo?: boolean;
 };
 type ClienteLista = { id: string; razonSocial: string; telefono: string | null; celular: string | null; tipoDoc: string; nroDoc: string; codigo: number | null; localidad: string | null };
 
@@ -42,7 +45,7 @@ const VACIO: Datos = {
 const instantanea = (d: Datos, items: Item[]) =>
   JSON.stringify({
     d,
-    items: items.map((i) => [i.tipo, i.productoId, i.proveedorId ?? null, i.descripcion, i.cantidad, i.precioUnitario]),
+    items: items.map((i) => [i.tipo, i.productoId, i.proveedorId ?? null, i.descripcion, i.cantidad, i.precioUnitario, !!i.aPedir]),
   });
 
 let contador = 0;
@@ -101,10 +104,10 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
       modalidad: o.modalidad ?? 'PRESUPUESTAR', accesorios: o.accesorios ?? '', notasInternas: o.notasInternas ?? '',
       tipoOrden: o.tipoOrden ?? 'TALLER', ordenExterna: o.ordenExterna ?? '',
     };
-    const nuevosItems: Item[] = o.items.map((i: { tipo: Item['tipo']; productoId: string | null; proveedorId: string | null; proveedor: string | null; descripcion: string; cantidad: number; precioUnitario: number; codigo: string | null; stockDisponible: number | null }) => ({
+    const nuevosItems: Item[] = o.items.map((i: { tipo: Item['tipo']; productoId: string | null; proveedorId: string | null; proveedor: string | null; descripcion: string; cantidad: number; precioUnitario: number; codigo: string | null; stockDisponible: number | null; aPedir?: boolean }) => ({
       key: nuevaKey(), tipo: i.tipo, productoId: i.productoId, descripcion: i.descripcion, cantidad: String(i.cantidad),
       precioUnitario: String(Math.round(i.precioUnitario)), codigo: i.codigo, stockDisponible: i.stockDisponible,
-      proveedorId: i.proveedorId, proveedor: i.proveedor,
+      proveedorId: i.proveedorId, proveedor: i.proveedor, aPedir: !!i.aPedir,
     }));
     setOrden(o);
     setSenaInput(Number(o.senaMonto) > 0 ? String(Math.round(Number(o.senaMonto))) : '');
@@ -143,7 +146,7 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
       const body = {
         ...datos,
         fechaPrometida: datos.fechaPrometida || null,
-        items: items.map((i) => ({ tipo: i.tipo, productoId: i.productoId, proveedorId: i.proveedorId ?? null, descripcion: i.descripcion, cantidad: i.cantidad, precioUnitario: i.precioUnitario || '0' })),
+        items: items.map((i) => ({ tipo: i.tipo, productoId: i.productoId, proveedorId: i.proveedorId ?? null, descripcion: i.descripcion, cantidad: i.cantidad, precioUnitario: i.precioUnitario || '0', aPedir: !!i.aPedir })),
       };
       const r = await fetch(esNueva ? '/api/tenant/servicio/ordenes' : `/api/tenant/servicio/ordenes/${id}`, {
         method: esNueva ? 'POST' : 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -507,7 +510,7 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
               <tbody>
                 {items.map((i) => {
                   const cant = Number(i.cantidad) || 0;
-                  const sinStock = i.tipo === 'REPUESTO' && i.stockDisponible != null && cant > i.stockDisponible;
+                  const sinStock = i.tipo === 'REPUESTO' && !i.aPedir && i.stockDisponible != null && cant > i.stockDisponible;
                   return (
                     <tr key={i.key}>
                       <td style={{ whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
@@ -518,7 +521,11 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
                         {i.tipo === 'REPUESTO' && (
                           <div style={{ fontSize: '0.74rem', color: sinStock ? '#b91c1c' : 'var(--text-muted)', marginTop: 2 }}>
                             {i.codigo} · stock disponible {i.stockDisponible ?? '—'}{i.proveedor ? ` · proveedor ${i.proveedor}` : ''}
-                            {sinStock && <> <AlertTriangle size={11} /> no alcanza: se puede cotizar igual</>}
+                            {sinStock && <> <AlertTriangle size={11} /> no alcanza: se puede cotizar igual o marcarlo a pedir</>}
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 8, color: i.aPedir ? '#b45309' : 'var(--text-muted)', cursor: cerrada ? 'default' : 'pointer' }}>
+                              <input type="checkbox" checked={!!i.aPedir} disabled={cerrada} onChange={(e) => setItem(i.key, { aPedir: e.target.checked })} />
+                              a pedir al proveedor (no descuenta stock)
+                            </label>
                           </div>
                         )}
                       </td>
@@ -552,6 +559,8 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
               key: nuevaKey(), tipo: 'REPUESTO', productoId: p.id, descripcion: p.nombre, cantidad: '1',
               precioUnitario: String(Math.round(o.precio || 0)), codigo: p.codigo, stockDisponible: Number(p.stockActual),
               proveedorId: o.proveedorId, proveedor: o.proveedor,
+              // Lo que está en rojo (sin stock o solo de catálogo) se presupuesta a pedir al proveedor.
+              aPedir: !!p.soloCatalogo || Number(p.stockActual) <= 0,
             }])} />
             <button type="button" className="btn btn-secondary" onClick={() => setItems((l) => [...l, { key: nuevaKey(), tipo: 'MANO_OBRA', productoId: null, descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '' }])}>
               <Hammer size={16} /> Mano de obra
@@ -672,8 +681,22 @@ function BuscadorRepuesto({ onElegir }: { onElegir: (p: ProductoBusqueda, o: Opc
               No está en Repuestos ni en el stock. Podés cargarlo como <strong>Otro cargo</strong> con descripción y precio a mano.
             </div>
           )}
-          {resultados.map((p) => {
+          {resultados.map((p, idx) => {
             const varios = p.opciones.length > 1;
+            // Variantes: encabezado del repuesto antes de la primera de cada grupo
+            const encabezado = p.grupoId && resultados[idx - 1]?.grupoId !== p.grupoId && (
+              <div style={{ padding: '0.35rem 0.75rem', background: 'var(--bg-tertiary)', fontSize: '0.78rem', fontWeight: 700 }}>
+                {p.grupoNombre ?? 'Repuesto'} · variantes
+              </div>
+            );
+            const marcas = (
+              <>
+                {p.grupoId && <span className="badge badge-info" style={{ fontSize: '0.64rem', marginLeft: 4 }}>{p.tipo ?? 'Sin tipo'}</span>}
+                {p.venderPrimero && <span className="badge badge-success" style={{ fontSize: '0.64rem', marginLeft: 4 }}>Vender primero</span>}
+                {p.rojo && <span className="badge badge-danger" style={{ fontSize: '0.64rem', marginLeft: 4 }}>{p.soloCatalogo ? 'a pedir' : 'sin stock · a pedir'}</span>}
+              </>
+            );
+            const colorNombre = p.rojo ? '#b91c1c' : undefined;
             const detalle = (
               <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
                 {p.codigo}{p.codigoFabricante ? ` · N° parte ${p.codigoFabricante}` : ''}{p.marca ? ` · ${p.marca}` : ''} · {p.soloCatalogo ? 'solo en lista (sin stock)' : `stock ${Number(p.stockActual)}`}
@@ -687,20 +710,25 @@ function BuscadorRepuesto({ onElegir }: { onElegir: (p: ProductoBusqueda, o: Opc
             if (!varios) {
               const o = p.opciones[0];
               return (
-                <button key={p.id} type="button" onClick={() => elegir(p, o)} style={{ ...estiloFila, padding: '0.5rem 0.75rem', borderBottom: '1px solid var(--border-color)' }}>
+                <div key={p.id}>
+                {encabezado}
+                <button type="button" onClick={() => elegir(p, o)} style={{ ...estiloFila, padding: '0.5rem 0.75rem', borderBottom: '1px solid var(--border-color)', paddingLeft: p.grupoId ? '1.25rem' : '0.75rem' }}>
                   <span>
-                    <strong>{p.nombre}</strong> {p.esRepuesto && <Package size={12} aria-label="Repuesto" />}<br />
+                    <strong style={{ color: colorNombre }}>{p.nombre}</strong> {p.esRepuesto && <Package size={12} aria-label="Repuesto" />}{marcas}<br />
                     {detalle}{o.proveedor ? <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}> · {o.proveedor}</span> : null}
                     {extra}
                   </span>
                   <strong style={{ whiteSpace: 'nowrap' }}>{formatMoney(o.precio)}</strong>
                 </button>
+                </div>
               );
             }
             return (
-              <div key={p.id} style={{ borderBottom: '1px solid var(--border-color)', padding: '0.5rem 0 0.35rem' }}>
+              <div key={p.id}>
+              {encabezado}
+              <div style={{ borderBottom: '1px solid var(--border-color)', padding: '0.5rem 0 0.35rem' }}>
                 <div style={{ padding: '0 0.75rem 0.25rem' }}>
-                  <strong>{p.nombre}</strong> {p.esRepuesto && <Package size={12} aria-label="Repuesto" />}<br />
+                  <strong style={{ color: colorNombre }}>{p.nombre}</strong> {p.esRepuesto && <Package size={12} aria-label="Repuesto" />}{marcas}<br />
                   {detalle}
                   <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}> · lo venden {p.opciones.length} proveedores, elegí uno:</span>
                   {extra}
@@ -719,6 +747,7 @@ function BuscadorRepuesto({ onElegir }: { onElegir: (p: ProductoBusqueda, o: Opc
                     <strong style={{ whiteSpace: 'nowrap' }}>{formatMoney(o.precio)}</strong>
                   </button>
                 ))}
+              </div>
               </div>
             );
           })}

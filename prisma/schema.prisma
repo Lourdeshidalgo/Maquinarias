@@ -757,6 +757,7 @@ model OrdenServicioItem {
   precioUnitario Decimal       @db.Decimal(14, 2) // Con IVA, igual que los precios de venta
   ivaPorcentaje  Decimal       @default(21) @db.Decimal(5, 2)
   posicion       Int           @default(0)
+  aPedir         Boolean       @default(false) // Repuesto "a pedir al proveedor" (sin stock o solo de catálogo): no descuenta stock
 
   @@index([ordenId])
   @@index([productoId])
