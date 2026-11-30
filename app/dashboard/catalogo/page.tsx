@@ -115,13 +115,7 @@ export default function CatalogoPage() {
   const cambiarFoto = async (it: Item, archivo: File) => {
     setSubiendoFoto(it.id);
     try {
-      const { upload } = await import('@vercel/blob/client');
-      const ext = (archivo.name.match(/\.([a-zA-Z0-9]+)$/) || [])[1] || 'jpg';
-      const blob = await upload(`productos/${it.id}/${Date.now()}.${ext}`, archivo, {
-        access: 'public',
-        handleUploadUrl: '/api/tenant/productos/imagen',
-        clientPayload: JSON.stringify({ productoId: it.id }),
-      });
+      const blob = await subirFoto(it.id, archivo);
       const r = await fetch('/api/tenant/productos', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -429,6 +423,17 @@ function Fila({ titulo, columnas, children }: { titulo: string | null; columnas:
       <tr>{children}</tr>
     </>
   );
+}
+
+/** Sube la foto a Vercel Blob (directo desde el navegador), con un nombre único por producto. */
+async function subirFoto(productoId: string, archivo: File) {
+  const { upload } = await import('@vercel/blob/client');
+  const ext = (archivo.name.match(/\.([a-zA-Z0-9]+)$/) || [])[1] || 'jpg';
+  return upload(`productos/${productoId}/${Date.now()}.${ext}`, archivo, {
+    access: 'public',
+    handleUploadUrl: '/api/tenant/productos/imagen',
+    clientPayload: JSON.stringify({ productoId }),
+  });
 }
 
 /** "Cambiar foto" / "Agregar foto": elige un archivo de imagen (en el celular, también la cámara). */
