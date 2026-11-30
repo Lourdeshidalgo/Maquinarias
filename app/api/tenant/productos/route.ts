@@ -9,6 +9,8 @@ import { fijarListaUsdProducto } from '@/lib/costos-dolar';
 import { cargarCotizaciones } from '@/lib/costos-db';
 import { cotizacionPara } from '@/lib/costos';
 import { filtroBusquedaProducto } from '@/lib/productos-busqueda';
+import { enRojo, ordenarVariantes, stockTotal } from '@/lib/stock/variantes';
+import { asegurarGrupo, codigoLibre, desarmarSiQuedaUna, ErrorGrupo } from '@/lib/stock/grupos';
 import { diferenciaStock, registrarMovimiento, type TipoMovimiento } from '@/lib/stock/movimientos';
 
 const CAMPOS_COSTO = ['precioCosto', 'costoPackaging', 'costoEnvio'] as const;
@@ -138,6 +140,13 @@ export async function GET(req: NextRequest) {
     const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get('pageSize') || '25', 10) || 25));
     const search = (searchParams.get('search') || '').trim();
 
+    // Stock del módulo "Maquinaria y repuestos": todo (también lo de catálogo) y variantes agrupadas.
+    if (searchParams.get('vista') === 'maquinaria') {
+      const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+      if (bloqueo) return bloqueo;
+      return NextResponse.json(await listarStockMaquinaria(empresaId, { page, pageSize, search, tengo: searchParams.get('tengo') === '1' }));
+    }
+
     const where: any = { empresaId, activo: true, soloCatalogo: false };
     // Repuestos: también los que están solo en el catálogo (vienen de una lista marcada como repuestos).
     if (searchParams.get('repuestos') === '1') {
@@ -148,30 +157,43 @@ export async function GET(req: NextRequest) {
     }
     if (search) where.AND = filtroBusquedaProducto(search);
 
-    const [total, productos, empresa] = await Promise.all([
+    const [total, productos] = await Promise.all([
       prisma.producto.count({ where }),
       prisma.producto.findMany({
         where,
-        include: {
-          codigos: {
-            select: { id: true, codigo: true },
-          },
-          proveedor: {
-            select: { id: true, nombre: true },
-          },
-          proveedorProductos: {
-            where: { preferido: true },
-            select: { moneda: true, costoLista: true, incluyeIva: true, bonificaciones: true, precioContadoLista: true, precioTarjetaLista: true },
-            take: 1,
-          },
-        },
+        include: INCLUDE_LISTADO,
         orderBy: { nombre: 'asc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      prisma.empresa.findUnique({ where: { id: empresaId }, select: { moduloCostos: true } }),
     ]);
 
+    return NextResponse.json({
+      items: await conDatosDeCostos(empresaId, productos),
+      total,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+}
+
+const INCLUDE_LISTADO = {
+  codigos: { select: { id: true, codigo: true } },
+  proveedor: { select: { id: true, nombre: true } },
+  proveedorProductos: {
+    where: { preferido: true },
+    select: { moneda: true, costoLista: true, incluyeIva: true, bonificaciones: true, precioContadoLista: true, precioTarjetaLista: true },
+    take: 1,
+  },
+} satisfies Prisma.ProductoInclude;
+type ProductoListado = Prisma.ProductoGetPayload<{ include: typeof INCLUDE_LISTADO }>;
+
+/** Con el módulo de costos: precio con tarjeta, costo en dólares y lista del proveedor preferido. */
+async function conDatosDeCostos(empresaId: string, productos: ProductoListado[]) {
+    const empresa = await prisma.empresa.findUnique({ where: { id: empresaId }, select: { moduloCostos: true } });
     // Con el módulo de costos: precio con tarjeta de crédito (venta + recargo configurado).
     const config = empresa?.moduloCostos ? await obtenerConfigCostos(empresaId) : null;
     const items = config
@@ -199,17 +221,69 @@ export async function GET(req: NextRequest) {
           delete resto.proveedorProductos;
           return resto;
         });
+    return items;
+}
 
-    return NextResponse.json({
-      items,
-      total,
-      page,
-      pageSize,
-      totalPages: Math.max(1, Math.ceil(total / pageSize)),
-    });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+/**
+ * Stock con el módulo "Maquinaria y repuestos": todos los productos activos (los de Stock y los
+ * solo de catálogo). Cada variante agrupada se muestra bajo su repuesto madre: se pagina por
+ * renglón (madre o producto suelto), no por producto.
+ */
+async function listarStockMaquinaria(empresaId: string, o: { page: number; pageSize: number; search: string; tengo: boolean }) {
+  const where: Prisma.ProductoWhereInput = { empresaId, activo: true };
+  if (o.tengo) Object.assign(where, { soloCatalogo: false, stockActual: { gt: 0 } });
+  if (o.search) where.AND = filtroBusquedaProducto(o.search);
+
+  // Renglones en orden: el madre aparece donde aparece su primera variante (por nombre).
+  const coinciden = await prisma.producto.findMany({ where, select: { id: true, grupoId: true }, orderBy: { nombre: 'asc' } });
+  const claves: string[] = [];
+  const vistas = new Set<string>();
+  for (const p of coinciden) {
+    const k = p.grupoId ? `g:${p.grupoId}` : `p:${p.id}`;
+    if (!vistas.has(k)) { vistas.add(k); claves.push(k); }
   }
+  const total = claves.length;
+  const pagina = claves.slice((o.page - 1) * o.pageSize, o.page * o.pageSize);
+  const idsSueltos = pagina.filter((k) => k.startsWith('p:')).map((k) => k.slice(2));
+  const idsGrupo = pagina.filter((k) => k.startsWith('g:')).map((k) => k.slice(2));
+
+  const [productos, grupos] = await Promise.all([
+    prisma.producto.findMany({
+      where: { empresaId, activo: true, OR: [{ id: { in: idsSueltos } }, { grupoId: { in: idsGrupo } }] },
+      include: INCLUDE_LISTADO,
+      orderBy: { nombre: 'asc' },
+    }),
+    prisma.repuestoGrupo.findMany({ where: { empresaId, id: { in: idsGrupo } }, select: { id: true, nombre: true, categoria: true, imagenUrl: true } }),
+  ]);
+  const items = (await conDatosDeCostos(empresaId, productos)) as (Record<string, unknown> & {
+    id: string; grupoId: string | null; stockActual: Prisma.Decimal; soloCatalogo: boolean; precioVenta: Prisma.Decimal; varianteTipo: string | null;
+  })[];
+  const porId = new Map(items.map((p) => [p.id, p]));
+  const grupoPor = new Map(grupos.map((g) => [g.id, g]));
+
+  type Item = (typeof items)[number];
+  type Fila =
+    | { tipo: 'producto'; producto: Item & { rojo: boolean } }
+    | { tipo: 'grupo'; grupo: (typeof grupos)[number]; stockTotal: number; rojo: boolean; variantes: ReturnType<typeof ordenarVariantes<Item>> };
+  const filas = pagina.flatMap((k): Fila[] => {
+    if (k.startsWith('p:')) {
+      const producto = porId.get(k.slice(2));
+      return producto ? [{ tipo: 'producto', producto: { ...producto, rojo: enRojo(producto) } }] : [];
+    }
+    const grupo = grupoPor.get(k.slice(2));
+    let variantes = items.filter((p) => p.grupoId === k.slice(2));
+    if (o.tengo) variantes = variantes.filter((p) => !enRojo(p));
+    if (!grupo || !variantes.length) return [];
+    return [{
+      tipo: 'grupo',
+      grupo,
+      stockTotal: stockTotal(variantes),
+      rojo: variantes.every((v) => enRojo(v)),
+      variantes: ordenarVariantes(variantes),
+    }];
+  });
+
+  return { filas, items, total, page: o.page, pageSize: o.pageSize, totalPages: Math.max(1, Math.ceil(total / o.pageSize)) };
 }
 
 // Datos propios de un repuesto (catálogo de Repuestos). Solo incluye los campos que vinieron.
@@ -224,13 +298,14 @@ function datosRepuesto(body: Record<string, unknown>) {
   if (body.marca !== undefined) d.marca = t(body.marca, 100);
   if (body.compatibles !== undefined) d.compatibles = t(body.compatibles, 2000);
   if (body.ubicacion !== undefined) d.ubicacion = t(body.ubicacion, 100);
+  if (body.varianteTipo !== undefined) d.varianteTipo = t(body.varianteTipo, 50);
   return d;
 }
 
-// Los datos de repuesto (N° de parte, marca, compatibles, ubicación, "es repuesto") se cargan
-// desde Repuestos: solo con el módulo "Maquinaria y repuestos".
+// Los datos de repuesto (N° de parte, marca, compatibles, ubicación, "es repuesto", tipo de
+// variante) y las variantes: solo con el módulo "Maquinaria y repuestos".
 async function bloquearRepuestoSinModulo(empresaId: string, body: Record<string, unknown>) {
-  if (Object.keys(datosRepuesto(body)).length === 0) return null;
+  if (Object.keys(datosRepuesto(body)).length === 0 && !body.varianteDe) return null;
   return bloquearSinModuloMaquinaria(empresaId);
 }
 
@@ -319,6 +394,10 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const bloqueoRepuesto = await bloquearRepuestoSinModulo(empresaId, body);
     if (bloqueoRepuesto) return bloqueoRepuesto;
+    // "Agregar variante": el producto nuevo entra al grupo del producto base (se crea si no tenía).
+    // Si el código ya existe, se usa uno libre con sufijo (-2, -3…), igual que la importación.
+    const varianteDe = body.varianteDe ? String(body.varianteDe) : null;
+    if (varianteDe && body.codigo) body.codigo = await codigoLibre(prisma, empresaId, String(body.codigo));
     const {
       codigo,
       nombre,
@@ -424,9 +503,11 @@ export async function POST(req: NextRequest) {
     }
 
     const producto = await prisma.$transaction(async (tx) => {
+      const grupoId = varianteDe ? await asegurarGrupo(tx, empresaId, varianteDe) : null;
       const creado = await tx.producto.create({
       data: {
         empresaId,
+        grupoId,
         proveedorId: proveedorId || null,
         codigo,
         nombre,
@@ -465,6 +546,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(producto);
   } catch (error: any) {
+    if (error instanceof ErrorGrupo) return NextResponse.json({ error: error.message }, { status: 400 });
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
@@ -509,6 +591,8 @@ export async function PUT(req: NextRequest) {
       } else if (tipoAjuste === 'ajuste') {
         updateData.stockActual = qty;
       }
+      // Un producto solo de catálogo al que se le carga stock pasa a Stock (módulo de maquinaria).
+      if (prod.soloCatalogo && updateData.stockActual !== undefined) updateData.soloCatalogo = false;
     }
 
     marcarFechaCosto(updateData, prod.precioCosto.toNumber());
@@ -526,7 +610,11 @@ export async function PUT(req: NextRequest) {
       if (updateData.stockActual !== undefined && TIPO_AJUSTE[tipoAjuste]) {
         await registrarMovimiento(
           tx,
-          { empresaId, productoId: id, tipo: TIPO_AJUSTE[tipoAjuste], usuarioId: getUserId(req), detalle: typeof body.motivo === 'string' ? body.motivo : null },
+          {
+            empresaId, productoId: id, usuarioId: getUserId(req),
+            tipo: prod.soloCatalogo ? 'PASO_A_STOCK' : TIPO_AJUSTE[tipoAjuste],
+            detalle: typeof body.motivo === 'string' ? body.motivo : null,
+          },
           diferenciaStock(prod.stockActual, actualizado.stockActual),
           actualizado.stockActual.toNumber()
         );
@@ -719,9 +807,9 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Producto no encontrado.' }, { status: 404 });
     }
 
-    await prisma.producto.update({
-      where: { id },
-      data: { activo: false },
+    await prisma.$transaction(async (tx) => {
+      await tx.producto.update({ where: { id }, data: { activo: false } });
+      if (prod.grupoId) await desarmarSiQuedaUna(tx, empresaId, prod.grupoId);
     });
 
     return NextResponse.json({ success: true });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { History, Loader2 } from 'lucide-react';
 
@@ -29,26 +29,23 @@ export default function PanelMovimientos({ productoId, onCerrar }: { productoId:
   const [page, setPage] = useState(1);
   const [cargando, setCargando] = useState(true);
 
-  const cargar = useCallback(async () => {
-    setCargando(true);
-    try {
-      const params = new URLSearchParams({ page: String(page) });
-      if (tipo) params.set('tipo', tipo);
-      const r = await fetch(`/api/tenant/productos/${productoId}/movimientos?${params}`);
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'No se pudieron cargar los movimientos.');
-      setDatos(d);
-      setError('');
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setCargando(false);
-    }
+  // La carga se marca en los cambios de página o filtro (no dentro del efecto).
+  useEffect(() => {
+    let vigente = true;
+    const params = new URLSearchParams({ page: String(page) });
+    if (tipo) params.set('tipo', tipo);
+    fetch(`/api/tenant/productos/${productoId}/movimientos?${params}`)
+      .then(async (r) => {
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || 'No se pudieron cargar los movimientos.');
+        if (vigente) { setDatos(d); setError(''); }
+      })
+      .catch((e) => vigente && setError((e as Error).message))
+      .finally(() => vigente && setCargando(false));
+    return () => { vigente = false; };
   }, [productoId, page, tipo]);
 
-  useEffect(() => {
-    cargar();
-  }, [cargar]);
+  const irA = (p: number) => { setCargando(true); setPage(p); };
 
   return (
     <div className="modal-overlay" onClick={onCerrar}>
@@ -67,7 +64,7 @@ export default function PanelMovimientos({ productoId, onCerrar }: { productoId:
                 {' · '}
                 {datos.desde ? `Los movimientos se registran desde el ${fecha(datos.desde)}.` : 'Los movimientos se registran desde esta versión del sistema.'}
               </span>
-              <select className="form-select" style={{ maxWidth: 240 }} aria-label="Filtrar por tipo" value={tipo} onChange={(e) => { setTipo(e.target.value); setPage(1); }}>
+              <select className="form-select" style={{ maxWidth: 240 }} aria-label="Filtrar por tipo" value={tipo} onChange={(e) => { setCargando(true); setTipo(e.target.value); setPage(1); }}>
                 <option value="">Todos los tipos</option>
                 {Object.entries(datos.tipos).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
@@ -107,9 +104,9 @@ export default function PanelMovimientos({ productoId, onCerrar }: { productoId:
         </div>
         {datos && datos.totalPages > 1 && (
           <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
-            <button type="button" className="btn btn-secondary btn-sm" disabled={page <= 1 || cargando} onClick={() => setPage((p) => p - 1)}>Más nuevos</button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={page <= 1 || cargando} onClick={() => irA(page - 1)}>Más nuevos</button>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Página {datos.page} de {datos.totalPages}</span>
-            <button type="button" className="btn btn-secondary btn-sm" disabled={page >= datos.totalPages || cargando} onClick={() => setPage((p) => p + 1)}>Más viejos</button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={page >= datos.totalPages || cargando} onClick={() => irA(page + 1)}>Más viejos</button>
           </div>
         )}
       </div>

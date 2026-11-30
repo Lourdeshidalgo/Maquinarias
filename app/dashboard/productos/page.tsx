@@ -10,6 +10,10 @@ import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { margenResultante } from '@/lib/costos';
 import HistorialCostoModal from '@/components/costos/HistorialCostoModal';
+import TablaStockMaquinaria, { type FilaStock } from '@/components/stock/TablaStockMaquinaria';
+import PanelMovimientos from '@/components/stock/PanelMovimientos';
+import AgruparCon from '@/components/stock/AgruparCon';
+import { TIPOS_VARIANTE_SUGERIDOS } from '@/lib/stock/variantes';
 
 // Productos por página en el listado de Stock.
 const PAGE_SIZE = 25;
@@ -30,6 +34,17 @@ export default function ProductosPage() {
   // (precio = costo × (1 + recargo)), igual que en las reglas de margen.
   const [moduloCostos, setModuloCostos] = useState(false);
   const [historialDe, setHistorialDe] = useState<string | null>(null);
+  // Módulo "Maquinaria y repuestos": Stock muestra también lo de catálogo (en rojo), las
+  // variantes bajo su madre, la ubicación y los movimientos de cada producto.
+  const [moduloMaquinaria, setModuloMaquinaria] = useState(false);
+  const [sesionLista, setSesionLista] = useState(false);
+  const [filas, setFilas] = useState<FilaStock[]>([]);
+  const [soloTengo, setSoloTengo] = useState(false);
+  const [movimientosDe, setMovimientosDe] = useState<string | null>(null);
+  const [agruparDe, setAgruparDe] = useState<any>(null);
+  const [varianteDe, setVarianteDe] = useState<any>(null); // producto base de "Agregar variante"
+  const [varianteTipoAdd, setVarianteTipoAdd] = useState('');
+  const [ubicacionAdd, setUbicacionAdd] = useState('');
   
   // Modals state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -145,6 +160,10 @@ export default function ProductosPage() {
         pageSize: String(PAGE_SIZE),
       });
       if (search.trim()) params.set('search', search.trim());
+      if (moduloMaquinaria) {
+        params.set('vista', 'maquinaria');
+        if (soloTengo) params.set('tengo', '1');
+      }
 
       const [prodRes, provRes] = await Promise.all([
         fetch(`/api/tenant/productos?${params.toString()}`),
@@ -153,6 +172,7 @@ export default function ProductosPage() {
       const prodData = await prodRes.json();
       const provData = await provRes.json();
       setProductos(Array.isArray(prodData.items) ? prodData.items : []);
+      setFilas(Array.isArray(prodData.filas) ? prodData.filas : []);
       setTotalPages(prodData.totalPages || 1);
       setTotalProductos(prodData.total || 0);
       setProveedores(Array.isArray(provData) ? provData : []);
@@ -170,21 +190,24 @@ export default function ProductosPage() {
         const modulo = !!d?.user?.empresa?.moduloCostos;
         setModuloCostos(modulo);
         setCostoBloqueado(d?.user?.rol === 'EMPLOYEE' && modulo);
+        setModuloMaquinaria(!!d?.user?.empresa?.moduloMaquinaria);
       })
-      .catch(() => setCostoBloqueado(false));
+      .catch(() => setCostoBloqueado(false))
+      .finally(() => setSesionLista(true));
   }, []);
 
   // Recargar al cambiar de página; la búsqueda se debouncea.
   useEffect(() => {
+    if (!sesionLista) return; // espera saber si tiene el módulo de maquinaria (cambia el listado)
     const t = setTimeout(loadProducts, search ? 350 : 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, search]);
+  }, [page, search, sesionLista, soloTengo]);
 
   // Al buscar, volver a la página 1.
   useEffect(() => {
     setPage(1);
-  }, [search]);
+  }, [search, soloTengo]);
 
   const addAltCode = (list: string[], setList: (v: string[]) => void, value: string) => {
     const code = value.trim();
@@ -320,6 +343,9 @@ export default function ProductosPage() {
           stockMinimo: parseFloat(stockMinimo) || 0,
           proveedorId: proveedorIdAdd || undefined,
           ...(moduloCostos && proveedorIdAdd ? { listaUsd: listaUsdParaApi(costoUsdAdd, false) } : {}),
+          ...(moduloMaquinaria
+            ? { ubicacion: ubicacionAdd, ...(varianteDe ? { varianteDe: varianteDe.id, varianteTipo: varianteTipoAdd } : {}) }
+            : {}),
         }),
       });
 
@@ -363,7 +389,10 @@ export default function ProductosPage() {
       setAddImagenUrl('');
       setAddImagenPreview('');
       pendingAddImageRef.current = null;
-      
+      setVarianteDe(null);
+      setVarianteTipoAdd('');
+      setUbicacionAdd('');
+
       setShowAddModal(false);
       loadProducts();
     } catch (err: any) {
@@ -513,6 +542,8 @@ export default function ProductosPage() {
       stockMinimo: parseFloat(product.stockMinimo).toString(),
       imagenUrl: product.imagenUrl || '',
       previewImagenUrl: product.imagenUrl || '',
+      ubicacion: product.ubicacion || '',
+      varianteTipo: product.varianteTipo || '',
     });
     const lu = product.listaUsd;
     setEditEraUsd(!!lu);
@@ -549,6 +580,7 @@ export default function ProductosPage() {
           ivaPorcentaje: parseFloat(editForm.ivaPorcentaje) || 21,
           stockActual: parseFloat(editForm.stockActual) || 0,
           stockMinimo: parseFloat(editForm.stockMinimo) || 0,
+          ...(moduloMaquinaria ? { ubicacion: editForm.ubicacion, ...(selectedProduct.grupoId ? { varianteTipo: editForm.varianteTipo } : {}) } : {}),
         }),
       });
 
@@ -584,17 +616,72 @@ export default function ProductosPage() {
 
   const filtered = productos;
 
+  // --- Variantes (módulo de maquinaria) ---
+  const abrirNuevoProducto = () => {
+    setVarianteDe(null);
+    setVarianteTipoAdd('');
+    setUbicacionAdd('');
+    setShowAddModal(true);
+  };
+
+  // "Agregar variante": producto nuevo en el mismo grupo; copia nombre, categoría, unidad e IVA.
+  const abrirAgregarVariante = (base: any) => {
+    setVarianteDe(base);
+    setCodigo(base.codigo);
+    setAddAltCodigos([]);
+    setNombre(base.nombre);
+    setCategoria(base.categoria || '');
+    setUnidad(base.unidad || 'unidad');
+    setIvaPorcentaje(String(parseFloat(base.ivaPorcentaje) || 21));
+    setPrecioCosto('');
+    setPrecioVenta('');
+    setStockActual('');
+    setStockMinimo('0');
+    setProveedorIdAdd('');
+    setVarianteTipoAdd(base.varianteTipo ? '' : 'Alternativo');
+    setUbicacionAdd('');
+    setAddError('');
+    setShowAddModal(true);
+  };
+
+  const sacarDelGrupo = async (p: any) => {
+    const ok = await confirm({
+      title: 'Sacar del grupo',
+      message: `«${p.nombre}» va a quedar como un producto suelto, con su stock y su precio. No se borra nada.`,
+      confirmText: 'Sacar del grupo',
+    });
+    if (!ok) return;
+    const r = await fetch(`/api/tenant/productos/grupos?productoId=${encodeURIComponent(p.id)}`, { method: 'DELETE' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) showToast(d.error || 'No se pudo sacar del grupo.', 'error');
+    loadProducts();
+  };
+
+  const accionesMaquinaria = {
+    onEditar: openEditModal,
+    onAjustar: (p: any) => { if (p.soloCatalogo) setTipoAjuste('compra'); openAdjustModal(p); },
+    onEliminar: handleDeleteProduct,
+    onMovimientos: (p: any) => setMovimientosDe(p.id),
+    onAgregarVariante: abrirAgregarVariante,
+    onAgrupar: (p: any) => setAgruparDe(p),
+    onSacarDelGrupo: sacarDelGrupo,
+  };
+
   return (
     <div>
       {toastNode}
       {historialDe && <HistorialCostoModal productoId={historialDe} onCerrar={() => setHistorialDe(null)} />}
+      {movimientosDe && <PanelMovimientos productoId={movimientosDe} onCerrar={() => setMovimientosDe(null)} />}
+      {agruparDe && (
+        <AgruparCon producto={agruparDe} onCerrar={() => setAgruparDe(null)} onListo={() => { setAgruparDe(null); loadProducts(); }} />
+      )}
       {confirmNode}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
         <div>
           <h2 style={{ fontSize: '1.75rem', marginBottom: '0.25rem' }}>Stock</h2>
           <p style={{ color: 'var(--text-muted)' }}>Gestioná tus productos, precios y niveles de stock.</p>
         </div>
-        <button onClick={() => setShowAddModal(true)} className="btn btn-primary">
+        <button onClick={abrirNuevoProducto} className="btn btn-primary">
           <Plus size={16} />
           <span>Nuevo Producto</span>
         </button>
@@ -616,12 +703,25 @@ export default function ProductosPage() {
               (p.codigos || []).some((c: any) => (c.codigo || '').trim() === search.trim())
             ) ? '#22c55e' : '#ef4444' } : undefined}
           />
+          {moduloMaquinaria && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', fontSize: '0.88rem', cursor: 'pointer' }}>
+              <input type="checkbox" checked={soloTengo} onChange={(e) => setSoloTengo(e.target.checked)} />
+              Solo lo que tengo
+            </label>
+          )}
         </div>
+        {moduloMaquinaria && (
+          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0.5rem 0 0' }}>
+            En rojo: sin stock o solo en la lista del proveedor (se puede conseguir). Busca también por N° de parte, marca, modelo y ubicación.
+          </p>
+        )}
       </div>
 
       {/* Table */}
       {loading ? (
         <p style={{ color: 'var(--text-muted)' }}>Cargando inventario...</p>
+      ) : moduloMaquinaria ? (
+        <TablaStockMaquinaria filas={filas} acciones={accionesMaquinaria} />
       ) : (
         <div className="table-container" style={{ width: '100%', overflowX: 'auto' }}>
           <table className="table" style={{ width: '100%' }}>
@@ -792,7 +892,7 @@ export default function ProductosPage() {
         <div className="modal-overlay">
           <div className="modal-content" style={{ maxWidth: '600px' }}>
             <div className="modal-header">
-              <h3>📦 Crear Nuevo Producto</h3>
+              <h3>{varianteDe ? `🧩 Agregar variante de «${varianteDe.nombre}»` : '📦 Crear Nuevo Producto'}</h3>
               <button onClick={() => setShowAddModal(false)} className="btn btn-secondary btn-sm" style={{ padding: '0.25rem 0.5rem' }}>✕</button>
             </div>
             <form onSubmit={handleAddProduct}>
@@ -943,12 +1043,38 @@ export default function ProductosPage() {
                     <input type="number" step="0.001" className="form-input" placeholder="0" value={stockMinimo} onChange={(e) => setStockMinimo(e.target.value)} required />
                   </div>
                 </div>
+
+                {moduloMaquinaria && (
+                  <div className="form-row">
+                    {varianteDe && (
+                      <div className="form-group">
+                        <label className="form-label">Tipo de variante</label>
+                        <input
+                          className="form-input" list="tipos-variante" value={varianteTipoAdd} onChange={(e) => setVarianteTipoAdd(e.target.value)}
+                          placeholder="Original, Genérico, Alternativo…"
+                        />
+                      </div>
+                    )}
+                    <div className="form-group">
+                      <label className="form-label">Ubicación</label>
+                      <input className="form-input" value={ubicacionAdd} onChange={(e) => setUbicacionAdd(e.target.value)} placeholder="Estante, cajón…" />
+                    </div>
+                  </div>
+                )}
+                {varianteDe && (
+                  <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: 0 }}>
+                    Si el código ya existe se le agrega un sufijo (-2, -3…). Elegí el proveedor de esta versión: su precio sigue al dólar y a la ganancia como siempre.
+                  </p>
+                )}
+                <datalist id="tipos-variante">
+                  {TIPOS_VARIANTE_SUGERIDOS.map((t) => <option key={t} value={t} />)}
+                </datalist>
               </div>
               <div className="modal-footer">
                 <button type="button" onClick={() => setShowAddModal(false)} className="btn btn-secondary" disabled={savingAdd}>Cancelar</button>
                 <button type="submit" className="btn btn-primary" disabled={savingAdd}>
                   {savingAdd ? <Loader2 size={16} className="spin" /> : <Plus size={16} />}
-                  <span>{savingAdd ? 'Creando...' : 'Crear Producto'}</span>
+                  <span>{savingAdd ? 'Creando...' : varianteDe ? 'Crear variante' : 'Crear Producto'}</span>
                 </button>
               </div>
             </form>
@@ -1194,6 +1320,27 @@ export default function ProductosPage() {
                     <input type="number" step="0.001" className="form-input" value={editForm.stockMinimo} onChange={(e) => setEditForm({ ...editForm, stockMinimo: e.target.value })} required />
                   </div>
                 </div>
+
+                {moduloMaquinaria && (
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label className="form-label">Ubicación</label>
+                      <input className="form-input" value={editForm.ubicacion} onChange={(e) => setEditForm({ ...editForm, ubicacion: e.target.value })} placeholder="Estante, cajón…" />
+                    </div>
+                    {selectedProduct?.grupoId && (
+                      <div className="form-group">
+                        <label className="form-label">Tipo de variante</label>
+                        <input
+                          className="form-input" list="tipos-variante-edit" value={editForm.varianteTipo}
+                          onChange={(e) => setEditForm({ ...editForm, varianteTipo: e.target.value })} placeholder="Original, Genérico, Alternativo…"
+                        />
+                        <datalist id="tipos-variante-edit">
+                          {TIPOS_VARIANTE_SUGERIDOS.map((t) => <option key={t} value={t} />)}
+                        </datalist>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               <div className="modal-footer">
                 <button type="button" onClick={() => setShowEditModal(false)} className="btn btn-secondary">Cancelar</button>
