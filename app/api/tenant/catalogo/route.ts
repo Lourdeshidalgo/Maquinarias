@@ -48,6 +48,7 @@ export async function GET(req: NextRequest) {
         select: {
           id: true, codigo: true, nombre: true, categoria: true, imagenUrl: true, precioVenta: true, stockActual: true,
           soloCatalogo: true, marca: true, codigoFabricante: true,
+          grupo: { select: { id: true, nombre: true, imagenUrl: true } }, // variantes: una tarjeta por repuesto en el PDF
           proveedor: { select: { id: true, nombre: true } },
           // El vínculo del proveedor filtrado (o el preferido): su lista y los precios que trae (contado / tarjeta).
           proveedorProductos: {
@@ -84,6 +85,7 @@ export async function GET(req: NextRequest) {
           precioCredito: precioCredito(precio, n(config.recargoCredito), config.redondeo),
           stockActual: n(p.stockActual),
           soloCatalogo: p.soloCatalogo,
+          grupo: p.grupo,
           lista: v
             ? {
                 costoLista: n(v.costoLista), moneda: v.moneda,
