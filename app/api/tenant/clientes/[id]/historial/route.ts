@@ -1,0 +1,74 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { getTenantId } from '@/lib/tenant';
+import { tieneModuloMaquinaria } from '@/lib/modulos';
+import { totalesServicio } from '@/lib/servicio/estados';
+import { armarHistorial, type EntradaHistorial } from '@/lib/clientes/historial';
+
+const MAX = 100;
+const n = (v: { toNumber(): number }) => v.toNumber();
+const comprobante = (v: { tipoComprobante: string; puntoVenta: number; numeroComprobante: number }) =>
+  `${v.tipoComprobante} ${String(v.puntoVenta).padStart(4, '0')}-${String(v.numeroComprobante).padStart(8, '0')}`;
+
+// GET /api/tenant/clientes/:id/historial → qué compró (cuándo, comprobante, cómo pagó, qué llevó)
+// y, con el módulo "Maquinaria y repuestos", sus órdenes de servicio técnico. Del más nuevo al más viejo.
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const empresaId = getTenantId(req);
+    const { id } = await params;
+    const cliente = await prisma.cliente.findFirst({ where: { id, empresaId }, select: { id: true } });
+    if (!cliente) return NextResponse.json({ error: 'Cliente no encontrado.' }, { status: 404 });
+    const conServicio = await tieneModuloMaquinaria(empresaId);
+
+    const [ventas, ordenes] = await Promise.all([
+      prisma.venta.findMany({
+        where: { empresaId, clienteId: id, estado: { in: ['COMPLETADO', 'DEMO'] } },
+        select: {
+          id: true, fecha: true, tipoComprobante: true, puntoVenta: true, numeroComprobante: true, formaPago: true, total: true,
+          items: { select: { productoName: true, cantidad: true } },
+          ordenServicio: { select: { id: true, numero: true } },
+        },
+        orderBy: { fecha: 'desc' },
+        take: MAX,
+      }),
+      conServicio
+        ? prisma.ordenServicio.findMany({
+            where: { empresaId, clienteId: id },
+            select: {
+              id: true, numero: true, createdAt: true, estado: true, equipoTipo: true, equipoMarca: true, equipoModelo: true,
+              items: { select: { tipo: true, cantidad: true, precioUnitario: true } },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: MAX,
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const entradas: EntradaHistorial[] = [
+      ...ventas.map((v): EntradaHistorial => ({
+        tipo: v.tipoComprobante.startsWith('Nota de Crédito') ? 'devolucion' : 'compra',
+        id: v.id,
+        fecha: v.fecha.toISOString(),
+        comprobante: comprobante(v),
+        formaPago: v.formaPago,
+        total: n(v.total),
+        // La mano de obra se factura con un producto interno: en el historial se ve con su descripción
+        items: v.items.map((i) => ({ nombre: i.productoName, cantidad: n(i.cantidad) })),
+        ordenServicio: v.ordenServicio,
+      })),
+      ...ordenes.map((o): EntradaHistorial => ({
+        tipo: 'servicio',
+        id: o.id,
+        fecha: o.createdAt.toISOString(),
+        numero: o.numero,
+        equipo: [o.equipoTipo, o.equipoMarca, o.equipoModelo].filter(Boolean).join(' '),
+        estado: o.estado,
+        total: totalesServicio(o.items.map((i) => ({ tipo: i.tipo, cantidad: n(i.cantidad), precioUnitario: n(i.precioUnitario) }))).total,
+      })),
+    ];
+
+    return NextResponse.json({ conServicio, historial: armarHistorial(entradas), hayMas: ventas.length === MAX || ordenes.length === MAX });
+  } catch (error) {
+    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+  }
+}

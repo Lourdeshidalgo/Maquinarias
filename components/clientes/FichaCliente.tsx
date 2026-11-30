@@ -1,15 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { Loader2, Wrench } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import HistorialCliente from '@/components/clientes/HistorialCliente';
 
 type Cliente = {
   id: string; tipoDoc: string; nroDoc: string; razonSocial: string; condicionIva: string; codigo: number | null;
   direccion: string | null; localidad: string | null; provincia: string | null; codigoPostal: string | null;
   telefono: string | null; celular: string | null; email: string | null; notas: string | null; limiteCredito: string | number | null;
 };
-type Orden = { id: string; numero: number; estado: string; equipoTipo: string; equipoMarca: string | null; equipoModelo: string | null; createdAt: string };
 
 type Form = Record<'tipoDoc' | 'nroDoc' | 'razonSocial' | 'condicionIva' | 'codigo' | 'direccion' | 'localidad' | 'provincia' | 'codigoPostal' | 'telefono' | 'celular' | 'email' | 'notas' | 'limiteCredito', string>;
 
@@ -25,13 +24,11 @@ const aForm = (c: Cliente): Form => ({
   limiteCredito: c.limiteCredito != null && c.limiteCredito !== '' ? String(Math.round(Number(c.limiteCredito))) : '',
 });
 
-const fecha = (s: string) => new Date(s).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' });
-
 // Alta o edición de la ficha completa de un cliente (clienteId = null → alta).
 export default function FichaCliente({ clienteId, onCerrar, onGuardado }: { clienteId: string | null; onCerrar: () => void; onGuardado: (msg: string) => void }) {
   const [form, setForm] = useState<Form>(VACIO);
-  const [ordenes, setOrdenes] = useState<Orden[]>([]);
-  const [conServicio, setConServicio] = useState(false); // módulo "Maquinaria y repuestos"
+  // Datos de la ficha o historial (qué compró, cuándo, cómo pagó y su servicio técnico)
+  const [pestana, setPestana] = useState<'datos' | 'historial'>('datos');
   const [generico, setGenerico] = useState(false);
   const [cargando, setCargando] = useState(!!clienteId);
   const [guardando, setGuardando] = useState(false);
@@ -44,8 +41,6 @@ export default function FichaCliente({ clienteId, onCerrar, onGuardado }: { clie
         const d = await r.json();
         if (!r.ok) throw new Error(d.error);
         setForm(aForm(d));
-        setOrdenes(d.ordenesServicio ?? []);
-        setConServicio(!!d.conServicio);
         setGenerico(d.tipoDoc === '99' && d.nroDoc === '0');
       })
       .catch((e) => setError((e as Error).message || 'No se pudo cargar el cliente.'))
@@ -87,8 +82,32 @@ export default function FichaCliente({ clienteId, onCerrar, onGuardado }: { clie
           <h3>{clienteId ? `👤 Ficha del cliente${form.codigo ? ` N° ${form.codigo}` : ''}` : '👤 Nuevo cliente'}</h3>
           <button type="button" onClick={onCerrar} className="btn btn-secondary btn-sm" style={{ padding: '0.25rem 0.5rem' }}>✕</button>
         </div>
+        {clienteId && !cargando && (
+          <div role="tablist" style={{ display: 'flex', gap: '0.25rem', padding: '0 1.5rem', borderBottom: '1px solid var(--border-color)' }}>
+            {(['datos', 'historial'] as const).map((t) => (
+              <button
+                key={t} type="button" role="tab" aria-selected={pestana === t} onClick={() => setPestana(t)}
+                style={{
+                  border: 'none', background: 'transparent', cursor: 'pointer', padding: '0.6rem 0.9rem', fontSize: '0.9rem', fontWeight: pestana === t ? 700 : 500,
+                  color: pestana === t ? 'var(--primary)' : 'var(--text-muted)', borderBottom: `2px solid ${pestana === t ? 'var(--primary)' : 'transparent'}`, marginBottom: -1,
+                }}
+              >
+                {t === 'datos' ? 'Datos' : 'Historial de compras y servicio'}
+              </button>
+            ))}
+          </div>
+        )}
         {cargando ? (
           <div className="modal-body" style={{ textAlign: 'center', padding: '2rem' }}><Loader2 className="spin" /></div>
+        ) : clienteId && pestana === 'historial' ? (
+          <>
+            <div className="modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
+              <HistorialCliente clienteId={clienteId} />
+            </div>
+            <div className="modal-footer">
+              <button type="button" onClick={onCerrar} className="btn btn-secondary">Cerrar</button>
+            </div>
+          </>
         ) : (
           <form onSubmit={guardar}>
             <div className="modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
@@ -147,22 +166,6 @@ export default function FichaCliente({ clienteId, onCerrar, onGuardado }: { clie
 
               {generico && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>Es el cliente genérico de las ventas al paso: el documento no se cambia.</p>}
 
-              {clienteId && conServicio && (
-                <div style={{ marginTop: '1rem' }}>
-                  <h4 style={{ marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: 6 }}><Wrench size={15} /> Órdenes de servicio</h4>
-                  {ordenes.length === 0 ? (
-                    <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Todavía no tiene órdenes en este sistema.</p>
-                  ) : (
-                    <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: '0.86rem' }}>
-                      {ordenes.map((o) => (
-                        <li key={o.id} style={{ padding: '0.25rem 0', borderBottom: '1px solid var(--border-color)' }}>
-                          <Link href={`/dashboard/servicio/${o.id}`}>N° {o.numero}</Link> · {fecha(o.createdAt)} · {[o.equipoTipo, o.equipoMarca, o.equipoModelo].filter(Boolean).join(' ')}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
             </div>
             <div className="modal-footer">
               <button type="button" onClick={onCerrar} className="btn btn-secondary" disabled={guardando}>Cancelar</button>
