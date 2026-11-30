@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { sumarStock } from '@/lib/stock/movimientos';
-import { ESTADOS_COBRABLES, ESTADOS_CON_STOCK, FORMAS_PAGO_SENA, TIPOS_ORDEN, MODALIDADES, infoEstado, totalesServicio, transicionesDe, type EstadoServicio } from '@/lib/servicio/estados';
+import { ESTADOS_COBRABLES, ESTADOS_CON_STOCK, FORMAS_PAGO_SENA, TIPOS_ORDEN, MODALIDADES, estaEntregada, estadoActual, infoEstado, totalesServicio, transicionesDe, type EstadoServicio } from '@/lib/servicio/estados';
 
 // Lógica de servidor de las órdenes de servicio técnico. Todo filtra por
 // empresaId. Regla central: cotizar no toca el stock; los repuestos se
@@ -184,9 +184,9 @@ export async function crearOrden(empresaId: string, usuarioId: string | null, d:
             empresaId,
             numero,
             clienteId,
-            estado: 'RECIBIDO',
+            estado: 'PENDIENTE',
             items: { create: items },
-            eventos: { create: { estadoNuevo: 'RECIBIDO', detalle: 'Ingresó el equipo', usuarioId } },
+            eventos: { create: { estadoNuevo: 'PENDIENTE', detalle: 'Ingresó el equipo', usuarioId } },
           },
         });
         return orden;
@@ -203,7 +203,7 @@ export async function crearOrden(empresaId: string, usuarioId: string | null, d:
 export async function actualizarOrden(empresaId: string, id: string, usuarioId: string | null, d: DatosOrden) {
   return prisma.$transaction(async (tx) => {
     const orden = await ordenDeEmpresa(tx, empresaId, id);
-    if (orden.estado === 'ENTREGADO') throw new ErrorServicio('La orden ya fue entregada y cobrada: no se puede modificar.');
+    if (estaEntregada(orden)) throw new ErrorServicio('La orden ya fue entregada: no se puede modificar.');
 
     const data = datosCabecera(d);
     if (d.clienteId !== undefined) data.clienteId = await validarCliente(tx, empresaId, d.clienteId);
@@ -238,17 +238,11 @@ export async function actualizarOrden(empresaId: string, id: string, usuarioId: 
 export async function cambiarEstado(empresaId: string, id: string, usuarioId: string | null, nuevo: string, detalle?: string | null) {
   return prisma.$transaction(async (tx) => {
     const orden = await ordenDeEmpresa(tx, empresaId, id);
-    const actual = orden.estado as EstadoServicio;
+    const actual = estadoActual(orden.estado);
     const destino = nuevo as EstadoServicio;
-    if (!transicionesDe(actual, orden.modalidad).includes(destino)) {
+    if (estaEntregada(orden)) throw new ErrorServicio('La orden ya fue entregada: no cambia de estado.');
+    if (!transicionesDe(actual).includes(destino)) {
       throw new ErrorServicio(`No se puede pasar de "${infoEstado(actual).etiqueta}" a "${infoEstado(destino).etiqueta}".`);
-    }
-    if (destino === 'ENTREGADO' && orden.ventaId) throw new ErrorServicio('La orden ya fue cobrada.');
-    if (destino === 'ENTREGADO' && orden.senaMonto.toNumber() > 0) {
-      throw new ErrorServicio('La orden tiene una seña: cobrala en el POS (se descuenta la seña) o anulá la seña antes de entregarla sin cobrar.');
-    }
-    if (destino === 'COTIZADO' && orden.items.length === 0) {
-      throw new ErrorServicio('Cargá el presupuesto (repuestos o mano de obra) antes de marcarla como cotizada.');
     }
 
     const necesitaStock = ESTADOS_CON_STOCK.includes(destino);
@@ -265,7 +259,7 @@ export async function cambiarEstado(empresaId: string, id: string, usuarioId: st
 
     // Evita que dos cambios simultáneos pisen el estado
     const r = await tx.ordenServicio.updateMany({
-      where: { id, empresaId, estado: actual },
+      where: { id, empresaId, estado: orden.estado },
       data: { estado: destino, stockDescontado: necesitaStock ? true : false },
     });
     if (r.count !== 1) throw new ErrorServicio('La orden cambió mientras tanto. Recargá e intentá de nuevo.');
@@ -275,11 +269,30 @@ export async function cambiarEstado(empresaId: string, id: string, usuarioId: st
         ordenId: id,
         estadoAnterior: actual,
         estadoNuevo: destino,
-        detalle: [texto(detalle, 500), destino === 'ENTREGADO' ? (actual === 'SIN_REPARACION' ? 'Entregada sin reparar' : 'Entregada sin cargo (garantía)') : '', notaStock].filter(Boolean).join(' · ') || null,
+        detalle: [texto(detalle, 500), notaStock].filter(Boolean).join(' · ') || null,
         usuarioId,
       },
     });
     return { estado: destino, enNegativo, notaStock };
+  });
+}
+
+/**
+ * "Entregar sin cobrar" (garantía, o el equipo vuelve sin arreglo y sin cargo): marca la orden
+ * terminada como entregada, sin pasar por el POS. Si hay que cobrar algo, se entrega cobrando.
+ */
+export async function entregarSinCobrar(empresaId: string, id: string, usuarioId: string | null) {
+  return prisma.$transaction(async (tx) => {
+    const orden = await ordenDeEmpresa(tx, empresaId, id);
+    if (estaEntregada(orden)) throw new ErrorServicio('La orden ya fue entregada.');
+    if (estadoActual(orden.estado) !== 'TERMINADO') throw new ErrorServicio('Primero marcá la orden como terminada.');
+    if (orden.senaMonto.toNumber() > 0) {
+      throw new ErrorServicio('La orden tiene una seña: cobrala en el POS (se descuenta la seña) o anulá la seña antes de entregarla sin cobrar.');
+    }
+    await tx.ordenServicio.update({ where: { id }, data: { entregadoAt: new Date() } });
+    await tx.ordenServicioEvento.create({
+      data: { ordenId: id, estadoAnterior: 'TERMINADO', estadoNuevo: 'TERMINADO', detalle: 'Entregada sin cobrar', usuarioId },
+    });
   });
 }
 
@@ -311,7 +324,8 @@ export async function lineasParaCobro(empresaId: string, ordenId: string) {
   const orden = await prisma.ordenServicio.findFirst({ where: { id: ordenId, empresaId }, include: { items: { orderBy: { posicion: 'asc' } } } });
   if (!orden) throw new ErrorServicio('Orden de servicio no encontrada.');
   if (orden.ventaId) throw new ErrorServicio(`La orden N° ${orden.numero} ya fue cobrada.`);
-  if (!(ESTADOS_COBRABLES as string[]).includes(orden.estado)) {
+  if (estaEntregada(orden)) throw new ErrorServicio(`La orden N° ${orden.numero} ya fue entregada.`);
+  if (!ESTADOS_COBRABLES.includes(estadoActual(orden.estado))) {
     throw new ErrorServicio(`La orden N° ${orden.numero} está "${infoEstado(orden.estado).etiqueta}": solo se cobran órdenes aceptadas.`);
   }
   if (!orden.items.length) throw new ErrorServicio('La orden no tiene ítems para cobrar.');
@@ -337,11 +351,12 @@ export async function lineasParaCobro(empresaId: string, ordenId: string) {
 export async function marcarEntregadaPorVenta(tx: Db, empresaId: string, ordenId: string, ventaId: string, usuarioId: string | null, comprobante: string) {
   const r = await tx.ordenServicio.updateMany({
     where: { id: ordenId, empresaId, ventaId: null },
-    data: { estado: 'ENTREGADO', ventaId, stockDescontado: true },
+    // Cobrar es entregar: la orden queda terminada y con la marca de entregada.
+    data: { estado: 'TERMINADO', entregadoAt: new Date(), ventaId, stockDescontado: true },
   });
   if (r.count !== 1) throw new ErrorServicio('La orden ya fue cobrada.');
   await tx.ordenServicioEvento.create({
-    data: { ordenId, estadoNuevo: 'ENTREGADO', detalle: `Cobrada en el POS · ${comprobante}`, usuarioId },
+    data: { ordenId, estadoNuevo: 'TERMINADO', detalle: `Entregada: cobrada en el POS · ${comprobante}`, usuarioId },
   });
 }
 
@@ -367,7 +382,7 @@ export async function registrarSena(empresaId: string, id: string, usuarioId: st
 
   return prisma.$transaction(async (tx) => {
     const orden = await ordenDeEmpresa(tx, empresaId, id);
-    if (orden.ventaId || orden.estado === 'ENTREGADO') throw new ErrorServicio('La orden ya fue entregada: la seña no se puede cambiar.');
+    if (estaEntregada(orden)) throw new ErrorServicio('La orden ya fue entregada: la seña no se puede cambiar.');
     if (['CANCELADO', 'NO_ACEPTADO'].includes(orden.estado) && monto > 0) throw new ErrorServicio('La orden no está activa.');
     const anterior = orden.senaMonto.toNumber();
     if (anterior === monto && (monto === 0 || orden.senaFormaPago === formaPago)) return { senaMonto: monto };

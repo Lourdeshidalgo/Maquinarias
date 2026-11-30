@@ -8,6 +8,7 @@ import SelectorClientePOS, { type ClientePOS } from '@/components/ventas/Selecto
 import { requiereIdentificacion, mensajeIdentificacion } from '@/lib/identificacion';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { anteriorConStock } from '@/lib/stock/variantes';
+import { ESTADOS_COBRABLES, estadoActual } from '@/lib/servicio/estados';
 
 // Producto del buscador del POS (/api/tenant/pos/productos). Los Decimal llegan como texto.
 type ProductoPOS = {
@@ -202,7 +203,7 @@ export default function PosPage() {
         if (!r.ok) throw new Error(d.error || 'No se encontró la orden.');
         const o = d.orden;
         if (o.venta) throw new Error(`La orden N° ${o.numero} ya fue cobrada.`);
-        if (!['ACEPTADO', 'EN_REPARACION', 'EN_ESPERA', 'LISTO', 'SIN_REPARACION'].includes(o.estado)) throw new Error(`La orden N° ${o.numero} todavía no fue aceptada por el cliente.`);
+        if (!(ESTADOS_COBRABLES as string[]).includes(estadoActual(o.estado))) throw new Error(`La orden N° ${o.numero} todavía no fue aceptada por el cliente.`);
         setCart(o.items.map((i: { id: string; productoId: string | null; descripcion: string; cantidad: number; precioUnitario: number; ivaPorcentaje: number }) => ({
           productoId: i.productoId ?? `servicio-${i.id}`, // la mano de obra no es un producto del catálogo
           nombre: i.descripcion,

@@ -706,7 +706,8 @@ model OrdenServicio {
   empresaId       String
   empresa         Empresa               @relation(fields: [empresaId], references: [id], onDelete: Cascade)
   numero          Int // Correlativo por empresa (Orden N° 1, 2, 3…)
-  estado          String                @default("RECIBIDO") // RECIBIDO | COTIZADO | ACEPTADO | NO_ACEPTADO | EN_REPARACION | LISTO | ENTREGADO | CANCELADO
+  estado          String                @default("PENDIENTE") // PENDIENTE | ACEPTADO | TERMINADO | NO_ACEPTADO | CANCELADO
+  entregadoAt     DateTime? // Marca de la orden terminada: se entregó (cobrada en el POS o sin cobrar)
   // Cliente: vínculo opcional a Clientes + datos de contacto de la orden
   clienteId       String?
   cliente         Cliente?              @relation(fields: [clienteId], references: [id], onDelete: SetNull)

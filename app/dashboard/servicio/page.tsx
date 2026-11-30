@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Wrench, Plus, Search, Loader2, Settings, FileDown, X } from 'lucide-react';
 import { useToast } from '@/components/Toast';
-import { ESTADOS_EN_CURSO, ESTADOS_SERVICIO, infoEstado, infoModalidad, infoTipoOrden } from '@/lib/servicio/estados';
+import { ESTADOS_SERVICIO, infoEstado, infoModalidad, infoTipoOrden } from '@/lib/servicio/estados';
 import { BadgeEstado } from '@/components/servicio/BadgeEstado';
 import { formatMoney } from '@/lib/format';
 
@@ -13,7 +13,7 @@ type Orden = {
   id: string; numero: number; estado: string; clienteNombre: string; clienteTelefono: string | null; equipo: string;
   equipoTipo: string; equipoMarca: string | null; equipoModelo: string | null;
   equipoSerie: string | null; tecnico: string | null; fallaReportada: string; diagnostico: string | null; createdAt: string; fechaPrometida: string | null; total: number;
-  modalidad: string; senaMonto: number; tipoOrden: string; ordenExterna: string | null;
+  modalidad: string; senaMonto: number; tipoOrden: string; ordenExterna: string | null; entregada?: boolean;
 };
 type Config = { numeroDesde: number | null; ultimoNumero: number; proximoNumero: number; tecnicos: string[]; puedeEditar: boolean };
 type Datos = { ordenes: Orden[]; total: number; page: number; totalPages: number; contadores: Record<string, number> };
@@ -105,7 +105,7 @@ export default function ServicioTecnicoPage() {
   };
 
   const c = datos?.contadores ?? {};
-  const activas = ESTADOS_EN_CURSO.reduce((a, e) => a + (c[e] ?? 0), 0);
+  const activas = c.ACTIVAS ?? 0; // pendientes, aceptadas y terminadas sin entregar
   const todas = Object.values(c).reduce((a, n) => a + n, 0);
   const pestañas = [
     { clave: 'ACTIVAS', etiqueta: 'En curso', n: activas },
@@ -210,6 +210,7 @@ export default function ServicioTecnicoPage() {
                   </td>
                   <td>
                     <BadgeEstado estado={o.estado} />
+                    {o.entregada && <span className="badge badge-success" style={{ fontSize: '0.68rem', marginLeft: 4 }}>Entregada</span>}
                     {(o.modalidad !== 'PRESUPUESTAR' || o.tipoOrden === 'WHATSAPP') && (
                       <div style={{ fontSize: '0.72rem', color: '#7c3aed', marginTop: 2 }}>
                         {[o.modalidad !== 'PRESUPUESTAR' ? infoModalidad(o.modalidad).etiqueta : null, o.tipoOrden === 'WHATSAPP' ? 'Por WhatsApp' : null].filter(Boolean).join(' · ')}
