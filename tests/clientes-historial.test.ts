@@ -16,7 +16,7 @@ test('haceCuanto: días, meses y años', () => {
 test('armarHistorial: compras y servicio juntos, del más nuevo al más viejo', () => {
   const e: EntradaHistorial[] = [
     { tipo: 'compra', id: 'v1', fecha: '2026-05-01T12:00:00Z', comprobante: 'Factura B 0001-00000010', formaPago: 'Efectivo', total: 1000, items: [], ordenServicio: null },
-    { tipo: 'servicio', id: 'o1', fecha: '2026-09-10T12:00:00Z', numero: 7, equipo: 'Motosierra', estado: 'TERMINADO', total: 5000 },
+    { tipo: 'servicio', id: 'o1', fecha: '2026-09-10T12:00:00Z', numero: 7, equipo: 'Motosierra', estado: 'TERMINADO', entregada: true, total: 5000 },
     { tipo: 'devolucion', id: 'v2', fecha: '2026-06-01T12:00:00Z', comprobante: 'Nota de Crédito B 0001-00000002', formaPago: 'Efectivo', total: 500, items: [], ordenServicio: null },
   ];
   assert.deepEqual(armarHistorial(e).map((x) => x.id), ['o1', 'v2', 'v1']);

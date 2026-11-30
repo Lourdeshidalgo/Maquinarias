@@ -61,6 +61,7 @@ export default function HistorialCliente({ clienteId }: { clienteId: string }) {
                     <strong>Servicio técnico</strong>
                     <Link href={`/dashboard/servicio/${e.id}`}>Orden N° {e.numero}</Link>
                     <BadgeEstado estado={e.estado} />
+                    {e.entregada && <span className="badge badge-success" style={{ fontSize: '0.68rem' }}>Entregada</span>}
                   </div>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 2 }}>{e.equipo}</div>
                 </>

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getTenantId } from '@/lib/tenant';
 import { tieneModuloMaquinaria } from '@/lib/modulos';
-import { totalesServicio } from '@/lib/servicio/estados';
+import { estaEntregada, totalesServicio } from '@/lib/servicio/estados';
 import { armarHistorial, type EntradaHistorial } from '@/lib/clientes/historial';
 
 const MAX = 100;
@@ -35,7 +35,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         ? prisma.ordenServicio.findMany({
             where: { empresaId, clienteId: id },
             select: {
-              id: true, numero: true, createdAt: true, estado: true, equipoTipo: true, equipoMarca: true, equipoModelo: true,
+              id: true, numero: true, createdAt: true, estado: true, entregadoAt: true, ventaId: true, equipoTipo: true, equipoMarca: true, equipoModelo: true,
               items: { select: { tipo: true, cantidad: true, precioUnitario: true } },
             },
             orderBy: { createdAt: 'desc' },
@@ -63,6 +63,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         numero: o.numero,
         equipo: [o.equipoTipo, o.equipoMarca, o.equipoModelo].filter(Boolean).join(' '),
         estado: o.estado,
+        entregada: estaEntregada(o),
         total: totalesServicio(o.items.map((i) => ({ tipo: i.tipo, cantidad: n(i.cantidad), precioUnitario: n(i.precioUnitario) }))).total,
       })),
     ];

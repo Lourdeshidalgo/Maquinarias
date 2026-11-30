@@ -19,6 +19,7 @@ export type EntradaHistorial =
       numero: number;
       equipo: string;
       estado: string;
+      entregada: boolean;
       total: number;
     };
 
