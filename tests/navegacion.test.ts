@@ -5,7 +5,7 @@ import { seccionActiva, seccionesVisibles } from '../lib/navegacion.ts';
 test('seccionesVisibles: el dueño con módulos de costos y maquinaria ve las 8 secciones', () => {
   const s = seccionesVisibles({ rol: 'OWNER', moduloCostos: true, moduloMaquinaria: true });
   assert.deepEqual(s.map((x) => x.nombre), ['Punto de venta', 'Caja', 'Productos', 'Clientes', 'Servicio técnico', 'Proveedores', 'Reportes', 'Configuración']);
-  assert.deepEqual(s.find((x) => x.nombre === 'Productos')!.pestanas.map((p) => p.nombre), ['Catálogo', 'Stock', 'Repuestos', 'Edición rápida de costos']);
+  assert.deepEqual(s.find((x) => x.nombre === 'Productos')!.pestanas.map((p) => p.nombre), ['Catálogo', 'Stock', 'Repuestos', 'Despieces', 'Edición rápida de costos']);
   assert.equal(s.find((x) => x.nombre === 'Productos')!.href, '/dashboard/catalogo');
 });
 
@@ -19,7 +19,7 @@ test('seccionesVisibles: sin módulo de costos no aparecen sus pestañas', () =>
 test('seccionesVisibles: el empleado ve solo lo que puede usar', () => {
   const s = seccionesVisibles({ rol: 'EMPLOYEE', moduloCostos: true, moduloMaquinaria: true });
   assert.deepEqual(s.map((x) => x.nombre), ['Punto de venta', 'Caja', 'Productos', 'Servicio técnico']);
-  assert.deepEqual(s.find((x) => x.nombre === 'Productos')!.pestanas.map((p) => p.nombre), ['Catálogo', 'Stock', 'Repuestos']);
+  assert.deepEqual(s.find((x) => x.nombre === 'Productos')!.pestanas.map((p) => p.nombre), ['Catálogo', 'Stock', 'Repuestos', 'Despieces']);
 });
 
 test('seccionActiva: encuentra la sección y la pestaña por la ruta (también subrutas y pantallas relacionadas)', () => {
@@ -28,6 +28,7 @@ test('seccionActiva: encuentra la sección y la pestaña por la ruta (también s
   assert.deepEqual(pick(seccionActiva('/dashboard/costos/importaciones', s)), ['Proveedores', 'Importar lista']);
   assert.deepEqual(pick(seccionActiva('/dashboard/servicio/123', s)), ['Servicio técnico', 'Órdenes de servicio']);
   assert.deepEqual(pick(seccionActiva('/dashboard/productos-destacados', s)), ['Productos', 'Stock']);
+  assert.deepEqual(pick(seccionActiva('/dashboard/despieces/abc', s)), ['Productos', 'Despieces']);
   assert.equal(seccionActiva('/dashboard', s), null);
 });
 
@@ -40,6 +41,7 @@ test('seccionesVisibles: sin módulo de maquinaria no aparecen Catálogo, Repues
   assert.equal(seccionActiva('/dashboard/servicio/123', s), null);
   assert.equal(seccionActiva('/dashboard/catalogo', s), null);
   assert.equal(seccionActiva('/dashboard/repuestos', s), null);
+  assert.equal(seccionActiva('/dashboard/despieces/abc', s), null);
 });
 
 test('seccionesVisibles: sin ningún módulo (valor ausente) el empleado ve solo lo básico', () => {
@@ -51,7 +53,7 @@ test('seccionesVisibles: sin ningún módulo (valor ausente) el empleado ve solo
 test('seccionesVisibles: el empleado con módulo de maquinaria ve Catálogo, Repuestos y Servicio técnico', () => {
   const s = seccionesVisibles({ rol: 'EMPLOYEE', moduloMaquinaria: true });
   assert.deepEqual(s.map((x) => x.nombre), ['Punto de venta', 'Caja', 'Productos', 'Servicio técnico']);
-  assert.deepEqual(s.find((x) => x.nombre === 'Productos')!.pestanas.map((p) => p.nombre), ['Catálogo', 'Stock', 'Repuestos']);
+  assert.deepEqual(s.find((x) => x.nombre === 'Productos')!.pestanas.map((p) => p.nombre), ['Catálogo', 'Stock', 'Repuestos', 'Despieces']);
 });
 
 const pick = (r: ReturnType<typeof seccionActiva>) => (r ? [r.seccion.nombre, r.pestana.nombre] : null);

@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
     if (proveedorId) where.OR = [{ proveedorId }, { proveedorProductos: { some: { proveedorId, activo: true } } }];
     const categoria = q.get('categoria');
     if (categoria) where.categoria = categoria;
-    if (search) where.AND = filtroBusquedaProducto(search);
+    if (search) where.AND = filtroBusquedaProducto(search, { despiece: true });
 
     const [total, productos, config, proveedores, categorias] = await Promise.all([
       prisma.producto.count({ where }),

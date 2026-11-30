@@ -1188,3 +1188,10 @@ a:hover {
   to   { opacity: 1; transform: translateY(0); }
 }
 
+
+/* Despiece: el dibujo arriba de la lista en pantallas chicas */
+@media (max-width: 900px) {
+  .despiece-ficha {
+    grid-template-columns: 1fr !important;
+  }
+}

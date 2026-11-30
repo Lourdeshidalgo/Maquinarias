@@ -231,7 +231,7 @@ async function conDatosDeCostos(empresaId: string, productos: ProductoListado[])
 async function listarStockMaquinaria(empresaId: string, o: { page: number; pageSize: number; search: string; tengo: boolean }) {
   const where: Prisma.ProductoWhereInput = { empresaId, activo: true };
   if (o.tengo) Object.assign(where, { soloCatalogo: false, stockActual: { gt: 0 } });
-  if (o.search) where.AND = filtroBusquedaProducto(o.search);
+  if (o.search) where.AND = filtroBusquedaProducto(o.search, { despiece: true });
 
   const r = await renglonesDePagina(prisma, where, o.page, o.pageSize);
   const [productos, grupos] = await Promise.all([

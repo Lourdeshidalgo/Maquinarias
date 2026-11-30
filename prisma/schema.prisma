@@ -50,6 +50,7 @@ model Empresa {
   ordenesServicio  OrdenServicio[]
   movimientosStock MovimientoStock[]
   repuestoGrupos   RepuestoGrupo[]
+  despieces        Despiece[]
 }
 
 model Usuario {
@@ -233,6 +234,8 @@ model Producto {
   preciosSugeridos    PrecioSugerido[]
   itemsServicio       OrdenServicioItem[]
   movimientosStock    MovimientoStock[]
+  despiecesMaquina    Despiece[]              @relation("DespieceMaquina")
+  despieceItems       DespieceItem[]          @relation("DespiecePieza")
 
   @@unique([empresaId, codigo])
   @@index([empresaId, activo]) // listados de productos activos (Stock, POS, reportes)
@@ -800,4 +803,40 @@ model MovimientoStock {
   detalle         String?
 
   @@index([empresaId, productoId, fecha])
+}
+
+// Despiece (módulo "Maquinaria y repuestos"): para cada modelo de máquina, la lista de piezas
+// que lleva, para encontrar rápido el repuesto que piden. Charito los carga a mano.
+model Despiece {
+  id         String         @id @default(uuid())
+  empresaId  String
+  empresa    Empresa        @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  marca      String
+  modelo     String
+  productoId String? // La máquina, si se vende en el local
+  producto   Producto?      @relation("DespieceMaquina", fields: [productoId], references: [id], onDelete: SetNull)
+  imagenUrl  String? // Dibujo de la máquina desarmada
+  notas      String?        @db.Text
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+  items      DespieceItem[]
+
+  @@unique([empresaId, marca, modelo])
+  @@index([empresaId])
+}
+
+model DespieceItem {
+  id          String    @id @default(uuid())
+  despieceId  String
+  despiece    Despiece  @relation(fields: [despieceId], references: [id], onDelete: Cascade)
+  posicion    String? // Número de la pieza en el dibujo
+  productoId  String? // Puede no estar vinculado todavía ("No está en Stock")
+  producto    Producto? @relation("DespiecePieza", fields: [productoId], references: [id], onDelete: SetNull)
+  descripcion String
+  cantidad    Decimal   @default(1) @db.Decimal(10, 3)
+  nota        String?
+  orden       Int       @default(0)
+
+  @@index([despieceId, orden])
+  @@index([productoId])
 }
