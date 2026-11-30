@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { enRojo, ordenarVariantes, precioMadre, stockTotal, masBarataConStock } from '../lib/stock/variantes.ts';
+import { anteriorConStock, enRojo, ordenarVariantes, precioMadre, stockTotal } from '../lib/stock/variantes.ts';
 
-const v = (id: string, precioVenta: number, stockActual: number, varianteTipo: string | null = 'Original', soloCatalogo = false) =>
-  ({ id, precioVenta, stockActual, varianteTipo, soloCatalogo });
+// createdAt: día del mes en que entró (1 = la más vieja)
+const v = (id: string, precioVenta: number, stockActual: number, dia: number, varianteTipo: string | null = 'Original', soloCatalogo = false) =>
+  ({ id, precioVenta, stockActual, varianteTipo, soloCatalogo, createdAt: new Date(2026, 10, dia) });
 
 test('enRojo: sin stock, stock negativo o solo de catálogo', () => {
   assert.equal(enRojo({ stockActual: 3 }), false);
@@ -13,50 +14,50 @@ test('enRojo: sin stock, stock negativo o solo de catálogo', () => {
   assert.equal(enRojo({ stockActual: '2.500' }), false);
 });
 
-test('ordenarVariantes: dentro de cada tipo, la más barata con stock va primero y se marca', () => {
-  const r = ordenarVariantes([v('cara', 1500, 4), v('barata', 1000, 2), v('masBarataSinStock', 800, 0)]);
+test('ordenarVariantes: se vende primero la que está desde antes, aunque sea más cara', () => {
+  const r = ordenarVariantes([v('nueva-barata', 1000, 2, 20), v('vieja-cara', 1500, 4, 3), v('sin-stock', 800, 0, 1)]);
   assert.deepEqual(r.map((x) => [x.id, x.venderPrimero, x.rojo]), [
-    ['barata', true, false],
-    ['cara', false, false],
-    ['masBarataSinStock', false, true],
+    ['vieja-cara', true, false],
+    ['nueva-barata', false, false],
+    ['sin-stock', false, true],
   ]);
 });
 
-test('ordenarVariantes: no mezcla tipos (cada tipo tiene su "vender primero")', () => {
-  const r = ordenarVariantes([v('gen', 500, 3, 'Genérico'), v('orig', 2000, 1, 'Original'), v('otro', 700, 1, null)]);
+test('ordenarVariantes: una sola "Vender primero" por repuesto, aunque haya varios tipos', () => {
+  const r = ordenarVariantes([v('gen', 500, 3, 10, 'Genérico'), v('orig', 2000, 1, 5, 'Original'), v('otro', 700, 1, 15, null)]);
   assert.deepEqual(r.map((x) => [x.id, x.tipo, x.venderPrimero]), [
     ['orig', 'Original', true],
-    ['gen', 'Genérico', true],
-    ['otro', 'Sin tipo', true],
+    ['gen', 'Genérico', false],
+    ['otro', 'Sin tipo', false],
   ]);
 });
 
-test('ordenarVariantes: cuando la barata llega a 0, la siguiente pasa a ser la primera', () => {
-  const r = ordenarVariantes([v('barata', 1000, 0), v('cara', 1500, 4)]);
-  assert.equal(r[0].id, 'cara');
+test('ordenarVariantes: cuando la más vieja llega a 0, la siguiente pasa a ser la primera', () => {
+  const r = ordenarVariantes([v('vieja', 1000, 0, 1), v('nueva', 1500, 4, 9)]);
+  assert.equal(r[0].id, 'nueva');
   assert.equal(r[0].venderPrimero, true);
   assert.equal(r[1].rojo, true);
 });
 
-test('masBarataConStock: avisa si hay una más barata del mismo tipo con stock', () => {
-  const vs = [v('barata', 1000, 2), v('cara', 1500, 4), v('gen', 300, 9, 'Genérico')];
-  assert.equal(masBarataConStock(vs, 'cara')?.id, 'barata');
-  assert.equal(masBarataConStock(vs, 'barata'), null);
-  assert.equal(masBarataConStock([v('barata', 1000, 0), v('cara', 1500, 4)], 'cara'), null);
+test('anteriorConStock: avisa si se elige otra mientras la más vieja tiene stock', () => {
+  const vs = [v('vieja', 1500, 2, 1), v('nueva', 1000, 4, 9, 'Genérico')];
+  assert.equal(anteriorConStock(vs, 'nueva')?.id, 'vieja');
+  assert.equal(anteriorConStock(vs, 'vieja'), null);
+  assert.equal(anteriorConStock([v('vieja', 1500, 0, 1), v('nueva', 1000, 4, 9)], 'nueva'), null);
 });
 
-test('precioMadre: la variante disponible más barata; si ninguna hay, la más barata "a pedido"', () => {
+test('precioMadre: el de la que se vende primero; si ninguna hay, la más barata "a pedido"', () => {
   assert.deepEqual(
-    (({ variante, disponible }) => [variante.id, disponible])(precioMadre([v('a', 900, 0), v('b', 1200, 3), v('c', 1100, 1)])!),
-    ['c', true]
+    (({ variante, disponible }) => [variante.id, disponible])(precioMadre([v('a', 900, 0, 1), v('b', 1200, 3, 2), v('c', 1100, 1, 5)])!),
+    ['b', true]
   );
   assert.deepEqual(
-    (({ variante, disponible }) => [variante.id, disponible])(precioMadre([v('a', 900, 0), v('b', 700, 0, 'Original', true)])!),
+    (({ variante, disponible }) => [variante.id, disponible])(precioMadre([v('a', 900, 0, 1), v('b', 700, 0, 2, 'Original', true)])!),
     ['b', false]
   );
   assert.equal(precioMadre([]), null);
 });
 
 test('stockTotal: suma lo que hay en Stock (sin negativos ni los de catálogo)', () => {
-  assert.equal(stockTotal([v('a', 1, 2), v('b', 1, 1.5), v('c', 1, -1), v('d', 1, 9, 'Original', true)]), 3.5);
+  assert.equal(stockTotal([v('a', 1, 2, 1), v('b', 1, 1.5, 1), v('c', 1, -1, 1), v('d', 1, 9, 1, 'Original', true)]), 3.5);
 });

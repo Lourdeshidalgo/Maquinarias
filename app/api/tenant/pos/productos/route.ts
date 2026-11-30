@@ -23,7 +23,7 @@ const POR_PAGINA = 24;
 const SELECT = {
   id: true, codigo: true, nombre: true, categoria: true, unidad: true, precioVenta: true, ivaPorcentaje: true,
   stockActual: true, talles: true, imagenUrl: true, costoActualizadoAt: true, soloCatalogo: true,
-  codigoFabricante: true, ubicacion: true, grupoId: true, varianteTipo: true,
+  codigoFabricante: true, ubicacion: true, grupoId: true, varianteTipo: true, createdAt: true,
   codigos: { select: { id: true, codigo: true } },
 } satisfies Prisma.ProductoSelect;
 type Producto = Prisma.ProductoGetPayload<{ select: typeof SELECT }>;

@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
       id: true, codigo: true, nombre: true, categoria: true, stockActual: true, precioVenta: true, ivaPorcentaje: true,
       margenPorcentaje: true, costoEnvio: true, costoPackaging: true,
       esRepuesto: true, soloCatalogo: true, codigoFabricante: true, marca: true, compatibles: true, ubicacion: true,
-      grupoId: true, varianteTipo: true, grupo: { select: { nombre: true } },
+      grupoId: true, varianteTipo: true, createdAt: true, grupo: { select: { nombre: true } },
       proveedor: { select: { id: true, nombre: true } },
       // Sin módulo de costos no se abre por proveedor (take: 0 → lista vacía)
       proveedorProductos: {

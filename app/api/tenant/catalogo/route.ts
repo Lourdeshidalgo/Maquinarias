@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
         where,
         select: {
           id: true, codigo: true, nombre: true, categoria: true, imagenUrl: true, precioVenta: true, stockActual: true,
-          soloCatalogo: true, marca: true, codigoFabricante: true,
+          soloCatalogo: true, marca: true, codigoFabricante: true, createdAt: true,
           grupo: { select: { id: true, nombre: true, imagenUrl: true } }, // variantes: una tarjeta por repuesto en el PDF
           proveedor: { select: { id: true, nombre: true } },
           // El vínculo del proveedor filtrado (o el preferido): su lista y los precios que trae (contado / tarjeta).
@@ -86,6 +86,7 @@ export async function GET(req: NextRequest) {
           stockActual: n(p.stockActual),
           soloCatalogo: p.soloCatalogo,
           grupo: p.grupo,
+          createdAt: p.createdAt,
           lista: v
             ? {
                 costoLista: n(v.costoLista), moneda: v.moneda,

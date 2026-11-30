@@ -39,14 +39,14 @@ test('nombreArchivoCatalogo: sin acentos ni símbolos', async () => {
   assert.equal(nombreArchivoCatalogo('Molux Maquinarias', new Date(2026, 10, 24), 'pdf', 'Motosierra · "cadena"'), 'Catalogo Molux Maquinarias Motosierra cadena 24-11-2026.pdf');
 });
 
-test('tarjetasParaClientes: un repuesto con variantes es una tarjeta con la disponible más barata', async () => {
+test('tarjetasParaClientes: un repuesto con variantes es una tarjeta con la que se vende primero (la más vieja con stock)', async () => {
   const { tarjetasParaClientes } = await import('../lib/catalogo.ts');
   const grupo = { id: 'g1', nombre: 'Filtro de aire MS 250', imagenUrl: null };
   const base = { categoria: 'Filtros', marca: null, lista: null, imagenUrl: null, soloCatalogo: false };
   const r = tarjetasParaClientes([
-    { ...base, codigo: 'F-ORIG', nombre: 'Filtro original', precioVenta: 9000, precioCredito: 9900, stockActual: 2, grupo, imagenUrl: 'https://x/orig.jpg' },
-    { ...base, codigo: 'F-GEN', nombre: 'Filtro genérico', precioVenta: 4000, precioCredito: 4400, stockActual: 0, grupo },
-    { ...base, codigo: 'F-ALT', nombre: 'Filtro alternativo', precioVenta: 6000, precioCredito: 6600, stockActual: 5, grupo },
+    { ...base, codigo: 'F-ORIG', nombre: 'Filtro original', precioVenta: 9000, precioCredito: 9900, stockActual: 2, grupo, imagenUrl: 'https://x/orig.jpg', createdAt: new Date(2026, 10, 9) },
+    { ...base, codigo: 'F-GEN', nombre: 'Filtro genérico', precioVenta: 4000, precioCredito: 4400, stockActual: 0, grupo, createdAt: new Date(2026, 10, 1) },
+    { ...base, codigo: 'F-ALT', nombre: 'Filtro alternativo', precioVenta: 6000, precioCredito: 6600, stockActual: 5, grupo, createdAt: new Date(2026, 10, 3) },
     { ...base, codigo: 'B1', nombre: 'Bujía', precioVenta: 3000, precioCredito: 3300, stockActual: 0, soloCatalogo: true },
   ]);
   assert.equal(r.length, 1);

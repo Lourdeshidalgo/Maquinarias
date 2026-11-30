@@ -8,7 +8,7 @@ const n = (v: { toNumber(): number }) => v.toNumber();
 
 const PRODUCTO = {
   id: true, codigo: true, nombre: true, stockActual: true, precioVenta: true, ubicacion: true, soloCatalogo: true,
-  grupoId: true, varianteTipo: true, activo: true,
+  grupoId: true, varianteTipo: true, activo: true, createdAt: true,
 } as const;
 
 async function despieceDeEmpresa(empresaId: string, id: string) {
@@ -37,7 +37,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       : [];
     const plano = (p: (typeof variantes)[number]) => ({
       id: p.id, codigo: p.codigo, nombre: p.nombre, stockActual: n(p.stockActual), precioVenta: n(p.precioVenta),
-      ubicacion: p.ubicacion, soloCatalogo: p.soloCatalogo, grupoId: p.grupoId, varianteTipo: p.varianteTipo, rojo: enRojo(p),
+      ubicacion: p.ubicacion, soloCatalogo: p.soloCatalogo, grupoId: p.grupoId, varianteTipo: p.varianteTipo, createdAt: p.createdAt, rojo: enRojo(p),
     });
 
     return NextResponse.json({

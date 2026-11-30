@@ -7,13 +7,13 @@ import { formatMoney, todayArgentina } from '@/lib/format';
 import SelectorClientePOS, { type ClientePOS } from '@/components/ventas/SelectorClientePOS';
 import { requiereIdentificacion, mensajeIdentificacion } from '@/lib/identificacion';
 import { useConfirm } from '@/components/ConfirmDialog';
-import { masBarataConStock } from '@/lib/stock/variantes';
+import { anteriorConStock } from '@/lib/stock/variantes';
 
 // Producto del buscador del POS (/api/tenant/pos/productos). Los Decimal llegan como texto.
 type ProductoPOS = {
   id: string; codigo: string; nombre: string; categoria: string; unidad: string;
   precioVenta: string; ivaPorcentaje: string; stockActual: string; talles?: string[]; imagenUrl?: string | null;
-  costoActualizadoAt?: string; soloCatalogo?: boolean; codigoFabricante?: string | null; ubicacion?: string | null;
+  costoActualizadoAt?: string; createdAt?: string; soloCatalogo?: boolean; codigoFabricante?: string | null; ubicacion?: string | null;
   codigos?: { id: string; codigo: string }[];
   // Módulo de maquinaria: rojo y variantes
   grupoId?: string | null; varianteTipo?: string | null; rojo?: boolean; tipo?: string; venderPrimero?: boolean;
@@ -317,10 +317,10 @@ export default function PosPage() {
     const existing = cart.find((item) => item.productoId === product.id && (item.talle || null) === talleFinal);
     const availableStock = parseFloat(product.stockActual);
 
-    // Variantes: aviso (no bloquea) si hay una más barata del mismo tipo con stock.
+    // Variantes: aviso (no bloquea) si hay otra que está desde antes con stock: esa se vende primero.
     if (!existing && product.grupoId && extra.variantes?.length) {
-      const barata = masBarataConStock(extra.variantes, product.id);
-      if (barata) showToast(`Hay una más barata con stock: ${barata.nombre} (${barata.codigo}) a $${parseFloat(barata.precioVenta).toLocaleString('es-AR')}.`, 'info');
+      const anterior = anteriorConStock(extra.variantes, product.id);
+      if (anterior) showToast(`Vender primero: ${anterior.nombre} (${anterior.codigo}), que está desde antes y tiene stock.`, 'info');
     }
 
     if (existing) {

@@ -62,6 +62,7 @@ export type ProductoTarjeta = ProductoExportar & {
   imagenUrl: string | null;
   stockActual: number;
   soloCatalogo: boolean;
+  createdAt?: Date | string | null;
   grupo?: { id: string; nombre: string; imagenUrl: string | null } | null;
 };
 /** Tarjeta para el cliente: sin costos, sin proveedores y sin cantidades. */
@@ -73,8 +74,8 @@ export const MAX_TARJETAS_PDF = 300;
 
 /**
  * Tarjetas del catálogo para clientes, por categoría. Cada repuesto con variantes es una sola
- * tarjeta con el precio de la variante disponible más barata (si ninguna hay, la más barata y
- * "A pedido"). Cada tarjeta dice "Disponible" o "A pedido".
+ * tarjeta con el precio de la variante que se vende primero (la que está desde antes con stock;
+ * si ninguna hay, la más barata y "A pedido"). Cada tarjeta dice "Disponible" o "A pedido".
  */
 export function tarjetasParaClientes(items: ProductoTarjeta[]): GrupoTarjetas[] {
   const precios = (it: ProductoTarjeta) => ({
@@ -100,7 +101,7 @@ export function tarjetasParaClientes(items: ProductoTarjeta[]): GrupoTarjetas[] 
     t: { codigo: it.codigo, nombre: conNombre(it, it.nombre), ...precios(it), imagenUrl: it.imagenUrl, disponible: disponible(it) },
   }));
   for (const variantes of porGrupo.values()) {
-    // Misma regla que el precio del madre en Stock, comparando por el precio en efectivo.
+    // Misma regla que el madre en Stock (se vende primero la más vieja), con el precio en efectivo.
     const madre = precioMadre(variantes.map((v) => ({ ...v, id: v.codigo, precioVenta: precios(v).efectivo, variante: v })))!;
     const elegida = madre.variante.variante;
     const grupo = elegida.grupo!;
