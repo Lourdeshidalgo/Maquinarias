@@ -196,11 +196,14 @@ async function conDatosDeCostos(empresaId: string, productos: ProductoListado[])
     const empresa = await prisma.empresa.findUnique({ where: { id: empresaId }, select: { moduloCostos: true } });
     // Con el módulo de costos: precio con tarjeta de crédito (venta + recargo configurado).
     const config = empresa?.moduloCostos ? await obtenerConfigCostos(empresaId) : null;
+    const cotizaciones = config ? await cargarCotizaciones(empresaId) : null;
     const items = config
       ? productos.map(({ proveedorProductos, ...p }) => {
           const pp = proveedorProductos[0];
           return {
             ...p,
+            // Dólar del proveedor (o el general) con el que se calcula el costo de lo que está en dólares
+            dolar: pp?.moneda === 'USD' && cotizaciones ? cotizacionPara(cotizaciones, p.proveedorId) : null,
             precioCredito: precioCredito(p.precioVenta.toNumber(), config.recargoCredito.toNumber(), config.redondeo),
             // Costo en dólares (vínculo con el proveedor preferido en USD), para editarlo desde Stock.
             listaUsd: pp?.moneda === 'USD'

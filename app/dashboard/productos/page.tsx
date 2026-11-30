@@ -13,6 +13,7 @@ import HistorialCostoModal from '@/components/costos/HistorialCostoModal';
 import TablaStockMaquinaria, { type FilaStock } from '@/components/stock/TablaStockMaquinaria';
 import PanelMovimientos from '@/components/stock/PanelMovimientos';
 import AgruparCon from '@/components/stock/AgruparCon';
+import EditorPrecio from '@/components/stock/EditorPrecio';
 import { TIPOS_VARIANTE_SUGERIDOS } from '@/lib/stock/variantes';
 
 // Productos por página en el listado de Stock.
@@ -48,6 +49,7 @@ export default function ProductosPage() {
   const [soloTengo, setSoloTengo] = useState(false);
   const [movimientosDe, setMovimientosDe] = useState<string | null>(null);
   const [agruparDe, setAgruparDe] = useState<ProductoVariante | null>(null);
+  const [precioDe, setPrecioDe] = useState<ProductoVariante | null>(null); // lapicito del precio
   const [varianteDe, setVarianteDe] = useState<ProductoVariante | null>(null); // producto base de "Agregar variante"
   const [varianteTipoAdd, setVarianteTipoAdd] = useState('');
   const [ubicacionAdd, setUbicacionAdd] = useState('');
@@ -671,6 +673,7 @@ export default function ProductosPage() {
     onAgregarVariante: abrirAgregarVariante,
     onAgrupar: (p: ProductoVariante) => setAgruparDe(p),
     onSacarDelGrupo: sacarDelGrupo,
+    onPrecio: (p: ProductoVariante) => setPrecioDe(p),
   };
 
   return (
@@ -678,6 +681,12 @@ export default function ProductosPage() {
       {toastNode}
       {historialDe && <HistorialCostoModal productoId={historialDe} onCerrar={() => setHistorialDe(null)} />}
       {movimientosDe && <PanelMovimientos productoId={movimientosDe} onCerrar={() => setMovimientosDe(null)} />}
+      {precioDe && (
+        <EditorPrecio
+          p={precioDe} moduloCostos={moduloCostos} costoBloqueado={costoBloqueado} onCerrar={() => setPrecioDe(null)}
+          onGuardado={(m) => { setPrecioDe(null); showToast(m, 'success'); loadProducts(); }}
+        />
+      )}
       {agruparDe && (
         <AgruparCon producto={agruparDe} onCerrar={() => setAgruparDe(null)} onListo={() => { setAgruparDe(null); loadProducts(); }} />
       )}
