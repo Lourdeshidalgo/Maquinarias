@@ -6,11 +6,23 @@ import { playBeepSuccess, playBeepError } from '@/lib/sound';
 import { formatMoney, todayArgentina } from '@/lib/format';
 import SelectorClientePOS, { type ClientePOS } from '@/components/ventas/SelectorClientePOS';
 import { requiereIdentificacion, mensajeIdentificacion } from '@/lib/identificacion';
+import { useConfirm } from '@/components/ConfirmDialog';
+import { masBarataConStock } from '@/lib/stock/variantes';
 
 export default function PosPage() {
+  // Productos ya vistos (resultados de búsqueda y escaneos), para el carrito y los avisos.
+  // La búsqueda es en el servidor: con las listas de muchos proveedores son miles de productos.
   const [productos, setProductos] = useState<any[]>([]);
   const [productosCargadosAt, setProductosCargadosAt] = useState(0); // para calcular la antigüedad del costo sin Date.now() en el render
   const [search, setSearch] = useState('');
+  const [filas, setFilas] = useState<any[]>([]); // renglones de la búsqueda: producto suelto o repuesto con variantes
+  const [paginaBusqueda, setPaginaBusqueda] = useState({ page: 1, totalPages: 1 });
+  const [buscando, setBuscando] = useState(false);
+  // Módulo "Maquinaria y repuestos": se ven también los productos en rojo y las variantes juntas
+  const [conModulo, setConModulo] = useState(false);
+  const [esDueno, setEsDueno] = useState(false);
+  const [eleccionEscaner, setEleccionEscaner] = useState<{ codigo: string; opciones: any[]; variantes: Record<string, any[]> } | null>(null);
+  const { confirm, confirmNode } = useConfirm();
   
   // POS Cart State
   const [cart, setCart] = useState<any[]>([]);
@@ -63,20 +75,50 @@ export default function PosPage() {
     toastTimerRef.current = setTimeout(() => setToast(null), 3200);
   };
 
+  // Guarda los productos vistos (los nuevos pisan a los viejos: stock y precio al día).
+  const recordarProductos = (lista: any[]) => {
+    if (!lista.length) return;
+    setProductos((prev) => {
+      const m = new Map(prev.map((p) => [p.id, p]));
+      for (const p of lista) m.set(p.id, p);
+      return [...m.values()];
+    });
+    setProductosCargadosAt(Date.now());
+  };
+  const productosDeFilas = (fs: any[]) => fs.flatMap((f) => (f.tipo === 'grupo' ? f.variantes : [f.producto]));
+
+  /** Busca en el servidor (página 1 reemplaza los resultados; las siguientes se agregan). */
+  const buscarProductos = async (texto: string, page = 1) => {
+    setBuscando(true);
+    try {
+      const params = new URLSearchParams({ page: String(page) });
+      if (texto.trim()) params.set('search', texto.trim());
+      const r = await fetch(`/api/tenant/pos/productos?${params}`);
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'No se pudo buscar.');
+      const nuevas = Array.isArray(d.filas) ? d.filas : [];
+      setFilas((prev) => (page === 1 ? nuevas : [...prev, ...nuevas]));
+      setPaginaBusqueda({ page: d.page || page, totalPages: d.totalPages || 1 });
+      setConModulo(!!d.conModulo);
+      recordarProductos(productosDeFilas(nuevas));
+    } catch (err) {
+      console.error('Búsqueda del POS:', err);
+    } finally {
+      setBuscando(false);
+    }
+  };
+
   const loadData = async () => {
     try {
-      const [prodRes, cliRes, cierreRes] = await Promise.all([
-        fetch('/api/tenant/productos'),
+      const [, cliRes, cierreRes] = await Promise.all([
+        buscarProductos(search, 1),
         fetch('/api/tenant/clientes?generico=1'),
         fetch(`/api/tenant/cierre-z?fecha=${todayArgentina()}`),
       ]);
-      
-      const prodData = await prodRes.json();
+
       const cliData = await cliRes.json();
       const cierreData = await cierreRes.json().catch(() => null);
 
-      setProductos(Array.isArray(prodData) ? prodData : []);
-      setProductosCargadosAt(Date.now());
       if (cierreRes.ok && cierreData) {
         setCajaCerrada({ cerrado: !!cierreData.cerrado, cerradoAt: cierreData.cerradoAt });
         if (cierreData.cerrado) {
@@ -113,6 +155,35 @@ export default function PosPage() {
 
   useEffect(() => {
     loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Búsqueda en el servidor mientras se escribe (la primera carga la hace loadData)
+  const primeraBusqueda = useRef(true);
+  useEffect(() => {
+    if (primeraBusqueda.current) {
+      primeraBusqueda.current = false;
+      return;
+    }
+    const t = setTimeout(() => buscarProductos(search, 1), 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  // ?agregar=ID: "Agregar a la venta" desde el despiece
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('agregar');
+    if (!id) return;
+    (async () => {
+      const r = await fetch(`/api/tenant/pos/productos?id=${encodeURIComponent(id)}`);
+      const d = await r.json().catch(() => null);
+      const p = d?.coincidencias?.[0];
+      window.history.replaceState(null, '', '/dashboard/ventas');
+      if (!p) return;
+      recordarProductos([p]);
+      await addToCart(p, null, { variantes: p.grupoId ? d.variantes?.[p.grupoId] : undefined });
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ?orden=ID: cargar una orden de servicio técnico para cobrarla (solo con el módulo
@@ -179,6 +250,7 @@ export default function PosPage() {
       .then((r) => r.json())
       .then((d) => {
         setUmbralIdentificacion(Number(d?.user?.empresa?.configAfip?.montoIdentificacion) || 0);
+        setEsDueno(d?.user?.rol === 'OWNER');
         const rojo = d?.user?.empresa?.costos?.umbralRojo;
         setUmbralCostoRojo(typeof rojo === 'number' ? rojo : null);
       })
@@ -207,10 +279,31 @@ export default function PosPage() {
     }
   }, [tipoComprobanteSeleccionado]);
 
-  const addToCart = (product: any, talle?: string | null) => {
+  /**
+   * Módulo de maquinaria: lo que el sistema dice que no hay solo lo puede agregar el dueño,
+   * confirmando (al cobrar se corrige el stock y queda en los movimientos). true = se puede seguir.
+   */
+  const permitirSinStock = async (product: any, disponible: number) => {
+    if (!conModulo || !esDueno) {
+      showToast(`Stock insuficiente. Disponible: ${disponible} ${product.unidad}`);
+      return false;
+    }
+    return confirm({
+      title: 'Sin stock en el sistema',
+      message: `El sistema dice que no hay stock de «${product.nombre}» (disponible: ${disponible}). ¿Venderlo igual? Al cobrar se corrige el stock y queda registrado en los movimientos.`,
+      confirmText: 'Vender igual',
+    });
+  };
+
+  const addToCart = async (product: any, talle?: string | null, extra: { variantes?: any[] } = {}) => {
     if (carritoBloqueadoPorOrden()) return;
     if (cajaCerrada.cerrado) {
       showToast('La caja de hoy ya tiene Cierre Z emitido. No se pueden registrar más ventas en esta jornada.');
+      return;
+    }
+    // Lo que es solo de catálogo no se vende (ni forzado): primero hay que pasarlo a Stock.
+    if (product.soloCatalogo) {
+      showToast(`«${product.nombre}» está solo en la lista del proveedor: pasalo a Stock para venderlo.`);
       return;
     }
 
@@ -222,16 +315,22 @@ export default function PosPage() {
 
     const talleFinal = talle || null;
     const existing = cart.find((item) => item.productoId === product.id && (item.talle || null) === talleFinal);
-    const availableStock = product.stockActual;
+    const availableStock = parseFloat(product.stockActual);
+
+    // Variantes: aviso (no bloquea) si hay una más barata del mismo tipo con stock.
+    if (!existing && product.grupoId && extra.variantes?.length) {
+      const barata = masBarataConStock(extra.variantes, product.id);
+      if (barata) showToast(`Hay una más barata con stock: ${barata.nombre} (${barata.codigo}) a $${parseFloat(barata.precioVenta).toLocaleString('es-AR')}.`, 'info');
+    }
 
     if (existing) {
       const nextQty = existing.cantidad + (product.unidad === 'g' ? 100 : product.unidad === 'kg' ? 0.1 : 1);
-      if (nextQty > availableStock) {
-        showToast(`No podés agregar más de este producto. Stock disponible: ${availableStock} ${product.unidad}`);
-        return;
+      if (nextQty > availableStock && !existing.forzado) {
+        if (!(await permitirSinStock(product, availableStock))) return;
+        setCart((c) => c.map((item) => (item === existing ? { ...item, forzado: true } : item)));
       }
-      setCart(
-        cart.map((item) =>
+      setCart((c) =>
+        c.map((item) =>
           item.productoId === product.id && (item.talle || null) === talleFinal
             ? { ...item, cantidad: nextQty, subtotal: nextQty * item.precioUnitario }
             : item
@@ -239,13 +338,15 @@ export default function PosPage() {
       );
     } else {
       const initialQty = product.unidad === 'g' ? 100 : product.unidad === 'kg' ? 0.1 : 1;
+      let forzado = false;
       if (initialQty > availableStock) {
-        showToast(`Stock insuficiente. Disponible: ${availableStock} ${product.unidad}`);
-        return;
+        if (!(await permitirSinStock(product, availableStock))) return;
+        forzado = true;
       }
-      setCart([
-        ...cart,
+      setCart((c) => [
+        ...c,
         {
+          forzado, // el dueño confirmó venderlo sin stock en el sistema
           productoId: product.id,
           nombre: product.nombre,
           unidad: product.unidad,
@@ -277,11 +378,13 @@ export default function PosPage() {
     setCart(cart.filter((item) => !(item.productoId === productoId && (item.talle || null) === (talleActual || null))));
   };
 
-  const findProductByCode = (code: string) => {
-    return productos.find((p) =>
-      p.codigo.trim() === code.trim() ||
-      (p.codigos || []).some((c: any) => (c.codigo || '').trim() === code.trim())
-    );
+  /** Escáner: consulta exacta en el servidor por código principal o alternativo. */
+  const buscarPorCodigo = async (code: string) => {
+    const r = await fetch(`/api/tenant/pos/productos?codigo=${encodeURIComponent(code.trim())}`);
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d) return { coincidencias: [] as any[], variantes: {} as Record<string, any[]> };
+    recordarProductos(d.coincidencias || []);
+    return { coincidencias: (d.coincidencias || []) as any[], variantes: (d.variantes || {}) as Record<string, any[]> };
   };
 
   const flashFeedback = (ok: boolean, msg: string) => {
@@ -290,7 +393,7 @@ export default function PosPage() {
     feedbackTimerRef.current = setTimeout(() => setScanFeedback(null), 2800);
   };
 
-  const addScannedProduct = (code: string) => {
+  const addScannedProduct = async (code: string) => {
     if (cajaCerrada.cerrado) {
       setScanError('La caja de hoy ya tiene Cierre Z emitido.');
       playBeepError();
@@ -299,15 +402,22 @@ export default function PosPage() {
 
     setScanError('');
 
-    const product = findProductByCode(code);
-    if (!product) {
+    const { coincidencias, variantes } = await buscarPorCodigo(code);
+    if (coincidencias.length === 0) {
       setScanError(`Producto no encontrado con código "${code}".`);
       playBeepError();
       flashFeedback(false, `Código "${code}" no encontrado`);
       return;
     }
+    // Varias coincidencias (por ejemplo, variantes con el mismo código alternativo): se elige, nunca al azar.
+    if (coincidencias.length > 1) {
+      playBeepSuccess();
+      setEleccionEscaner({ codigo: code, opciones: coincidencias, variantes });
+      return;
+    }
 
-    addToCart(product);
+    const product = coincidencias[0];
+    await addToCart(product, null, { variantes: product.grupoId ? variantes[product.grupoId] : undefined });
     playBeepSuccess();
     flashFeedback(true, `Agregado: ${product.nombre}`);
   };
@@ -359,8 +469,8 @@ export default function PosPage() {
     if (isNaN(qty) || qty <= 0) return;
 
     if (item && originalProd) {
-      if (qty > originalProd.stockActual) {
-        showToast(`Stock insuficiente. Disponible: ${originalProd.stockActual} ${originalProd.unidad}`);
+      if (qty > parseFloat(originalProd.stockActual) && !item.forzado) {
+        showToast(`Stock insuficiente. Disponible: ${parseFloat(originalProd.stockActual)} ${originalProd.unidad}`);
         return;
       }
 
@@ -527,6 +637,7 @@ export default function PosPage() {
             cantidad: item.cantidad,
             talle: item.talle || undefined,
             descuentoPorcentaje: item.descuentoPorcentaje || 0,
+            ...(item.forzado ? { forzarStock: true } : {}),
           })),
           // Si se cobra una orden de servicio, el servidor usa las líneas de la orden
           ...(ordenCobro ? { ordenServicioId: ordenCobro.id } : {}),
@@ -561,21 +672,100 @@ export default function PosPage() {
     }
   };
 
-  const filteredProducts = productos.filter((p) => {
-    const term = search.toLowerCase();
-    const stock = parseFloat(p.stockActual);
-    const altCodes = (p.codigos || []).map((c: any) => (c.codigo || '').toLowerCase());
+  // Tarjeta de producto del buscador. En rojo (módulo de maquinaria): sin stock o solo de catálogo.
+  const tarjetaProducto = (p: any, variantes?: any[]) => {
+    const rojo = !!p.rojo;
+    const deshabilitada = cajaCerrada.cerrado || p.soloCatalogo;
     return (
-      stock > 0 && // Only show items with stock available to sell
-      (p.nombre.toLowerCase().includes(term) ||
-        p.codigo.toLowerCase().includes(term) ||
-        altCodes.some((c: string) => c.includes(term)) ||
-        p.categoria.toLowerCase().includes(term))
+      <div
+        key={p.id}
+        onClick={() => !cajaCerrada.cerrado && addToCart(p, null, { variantes })}
+        className="card pos-product-card"
+        title={p.soloCatalogo ? 'Solo en la lista del proveedor: pasalo a Stock para venderlo' : rojo ? 'Sin stock en el sistema' : undefined}
+        style={{
+          opacity: deshabilitada ? 0.6 : 1,
+          cursor: deshabilitada ? 'not-allowed' : 'pointer',
+          ...(rojo ? { borderColor: '#fca5a5', backgroundColor: '#fef2f2' } : {}),
+        }}
+      >
+        <div>
+          {p.imagenUrl ? (
+            <img
+              src={p.imagenUrl}
+              alt={p.nombre}
+              style={{ width: '100%', height: '70px', objectFit: 'cover', borderRadius: 'var(--radius-sm)', marginBottom: '0.5rem' }}
+            />
+          ) : (
+            <div style={{ width: '100%', height: '70px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
+              sin foto
+            </div>
+          )}
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block' }}>
+            {p.categoria}
+          </span>
+          {(p.tipo || p.venderPrimero) && (
+            <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 2 }}>
+              {p.tipo && <span className="badge badge-info" style={{ fontSize: '0.62rem' }}>{p.tipo}</span>}
+              {p.venderPrimero && <span className="badge badge-success" style={{ fontSize: '0.62rem' }}>Vender primero</span>}
+            </span>
+          )}
+          <strong style={{ fontSize: '0.95rem', display: 'block', height: '40px', overflow: 'hidden', textOverflow: 'ellipsis', color: rojo ? '#b91c1c' : undefined }}>
+            {p.nombre}
+          </strong>
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block' }}>
+            {p.codigo}
+            {p.codigoFabricante ? ` · N° parte ${p.codigoFabricante}` : ''}
+            {p.ubicacion ? ` · ${p.ubicacion}` : ''}
+          </span>
+        </div>
+        <div>
+          <span style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--primary)' }}>
+            {getPriceLabel(p)}
+          </span>
+          <span style={{ fontSize: '0.75rem', color: rojo ? '#b91c1c' : 'var(--text-muted)', display: 'block', fontWeight: rojo ? 600 : 400 }}>
+            {p.soloCatalogo ? 'Solo en lista del proveedor' : `Stock: ${parseFloat(p.stockActual).toFixed(3).replace(/\.?0+$/, '')} ${p.unidad}`}
+          </span>
+        </div>
+      </div>
     );
-  });
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      {confirmNode}
+      {/* Escáner con varias coincidencias: se elige cuál (nunca se agrega una al azar) */}
+      {eleccionEscaner && (
+        <div className="modal-overlay">
+          <div className="modal-content" style={{ maxWidth: 560 }}>
+            <div className="modal-header">
+              <h3>El código «{eleccionEscaner.codigo}» es de varios productos</h3>
+              <button type="button" onClick={() => setEleccionEscaner(null)} className="btn btn-secondary btn-sm" style={{ padding: '0.25rem 0.5rem' }} aria-label="Cerrar">✕</button>
+            </div>
+            <div className="modal-body">
+              <p style={{ marginTop: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>Elegí cuál agregar:</p>
+              {eleccionEscaner.opciones.map((o: any) => (
+                <button
+                  key={o.id} type="button" className="btn btn-secondary"
+                  style={{ display: 'flex', justifyContent: 'space-between', width: '100%', marginBottom: 6, textAlign: 'left', color: o.rojo ? '#b91c1c' : undefined }}
+                  onClick={async () => {
+                    const elegido = eleccionEscaner;
+                    setEleccionEscaner(null);
+                    await addToCart(o, null, { variantes: o.grupoId ? elegido.variantes[o.grupoId] : undefined });
+                  }}
+                >
+                  <span>
+                    {o.nombre} <code style={{ fontSize: '0.75rem' }}>{o.codigo}</code>
+                    {o.tipo && <span className="badge badge-info" style={{ fontSize: '0.62rem', marginLeft: 6 }}>{o.tipo}</span>}
+                    {o.venderPrimero && <span className="badge badge-success" style={{ fontSize: '0.62rem', marginLeft: 6 }}>Vender primero</span>}
+                    {o.rojo && <span className="badge badge-danger" style={{ fontSize: '0.62rem', marginLeft: 6 }}>{o.soloCatalogo ? 'solo en lista' : 'sin stock'}</span>}
+                  </span>
+                  <strong>{getPriceLabel(o)}</strong>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
       {/* Title */}
       <div style={{ marginBottom: '1.5rem' }}>
         <h2 style={{ fontSize: '1.75rem', marginBottom: '0.25rem' }}>Facturación en Caja (POS)</h2>
@@ -659,53 +849,39 @@ export default function PosPage() {
                 type="text"
                 className="form-input"
                 style={{ border: 'none', padding: '0.25rem' }}
-                placeholder="Buscar por código, nombre o categoría..."
+                placeholder={conModulo ? 'Buscar por código, nombre, N° de parte, modelo de máquina, ubicación…' : 'Buscar por código, nombre o categoría...'}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
 
             <div className="pos-products-grid">
-              {filteredProducts.map((p) => (
-                <div
-                  key={p.id}
-                  onClick={() => addToCart(p)}
-                  className="card pos-product-card"
-                  style={{ opacity: cajaCerrada.cerrado ? 0.55 : 1, cursor: cajaCerrada.cerrado ? 'not-allowed' : 'pointer' }}
-                >
-                  <div>
-                    {p.imagenUrl ? (
-                      <img
-                        src={p.imagenUrl}
-                        alt={p.nombre}
-                        style={{ width: '100%', height: '70px', objectFit: 'cover', borderRadius: 'var(--radius-sm)', marginBottom: '0.5rem' }}
-                      />
-                    ) : (
-                      <div style={{ width: '100%', height: '70px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
-                        sin foto
-                      </div>
-                    )}
-                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block' }}>
-                      {p.categoria}
-                    </span>
-                    <strong style={{ fontSize: '0.95rem', display: 'block', height: '40px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {p.nombre}
-                    </strong>
+              {filas.map((f) =>
+                f.tipo === 'grupo' ? (
+                  // Variantes de un mismo repuesto: juntas, con "Vender primero" por tipo
+                  <div key={`g-${f.grupo.id}`} style={{ gridColumn: '1/-1' }}>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 700, margin: '0.25rem 0 0.4rem', color: f.rojo ? '#b91c1c' : 'var(--text-main)' }}>
+                      {f.grupo.nombre} · {f.variantes.length} variantes{f.rojo ? ' · sin stock' : ''}
+                    </div>
+                    <div className="pos-products-grid" style={{ padding: 0, overflow: 'visible' }}>
+                      {f.variantes.map((v: any) => tarjetaProducto(v, f.variantes))}
+                    </div>
                   </div>
-                  <div>
-                    <span style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--primary)' }}>
-                      {getPriceLabel(p)}
-                    </span>
-                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block' }}>
-                      Stock: {parseFloat(p.stockActual).toFixed(3).replace(/\.?0+$/, '')} {p.unidad}
-                    </span>
-                  </div>
-                </div>
-              ))}
-              {filteredProducts.length === 0 && (
+                ) : (
+                  tarjetaProducto(f.producto)
+                )
+              )}
+              {filas.length === 0 && !buscando && (
                 <p style={{ gridColumn: '1/-1', textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
-                  No hay productos disponibles con stock en el inventario.
+                  {search.trim() ? 'No se encontraron productos con esa búsqueda.' : 'No hay productos disponibles con stock en el inventario.'}
                 </p>
+              )}
+              {paginaBusqueda.page < paginaBusqueda.totalPages && (
+                <div style={{ gridColumn: '1/-1', textAlign: 'center' }}>
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={buscando} onClick={() => buscarProductos(search, paginaBusqueda.page + 1)}>
+                    {buscando ? 'Buscando…' : 'Cargar más'}
+                  </button>
+                </div>
               )}
             </div>
           </div>

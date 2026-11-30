@@ -6,7 +6,7 @@ import type { Prisma } from '@prisma/client';
  * marca, modelos compatibles, ubicación). Cada palabra tiene que aparecer en algún
  * campo: "cadena ms 180" encuentra la cadena compatible con MS 180.
  */
-export function filtroBusquedaProducto(search: string): Prisma.ProductoWhereInput[] {
+export function filtroBusquedaProducto(search: string, opciones: { despiece?: boolean } = {}): Prisma.ProductoWhereInput[] {
   const q = search.trim();
   if (!q) return [];
   const campos = (t: string): Prisma.ProductoWhereInput[] => [

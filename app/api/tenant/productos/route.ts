@@ -9,7 +9,7 @@ import { fijarListaUsdProducto } from '@/lib/costos-dolar';
 import { cargarCotizaciones } from '@/lib/costos-db';
 import { cotizacionPara } from '@/lib/costos';
 import { filtroBusquedaProducto } from '@/lib/productos-busqueda';
-import { enRojo, ordenarVariantes, stockTotal } from '@/lib/stock/variantes';
+import { armarFilas, gruposPorId, renglonesDePagina } from '@/lib/stock/listado';
 import { asegurarGrupo, codigoLibre, desarmarSiQuedaUna, ErrorGrupo } from '@/lib/stock/grupos';
 import { diferenciaStock, registrarMovimiento, type TipoMovimiento } from '@/lib/stock/movimientos';
 
@@ -226,64 +226,27 @@ async function conDatosDeCostos(empresaId: string, productos: ProductoListado[])
 
 /**
  * Stock con el módulo "Maquinaria y repuestos": todos los productos activos (los de Stock y los
- * solo de catálogo). Cada variante agrupada se muestra bajo su repuesto madre: se pagina por
- * renglón (madre o producto suelto), no por producto.
+ * solo de catálogo), con cada variante bajo su repuesto madre (ver lib/stock/listado.ts).
  */
 async function listarStockMaquinaria(empresaId: string, o: { page: number; pageSize: number; search: string; tengo: boolean }) {
   const where: Prisma.ProductoWhereInput = { empresaId, activo: true };
   if (o.tengo) Object.assign(where, { soloCatalogo: false, stockActual: { gt: 0 } });
   if (o.search) where.AND = filtroBusquedaProducto(o.search);
 
-  // Renglones en orden: el madre aparece donde aparece su primera variante (por nombre).
-  const coinciden = await prisma.producto.findMany({ where, select: { id: true, grupoId: true }, orderBy: { nombre: 'asc' } });
-  const claves: string[] = [];
-  const vistas = new Set<string>();
-  for (const p of coinciden) {
-    const k = p.grupoId ? `g:${p.grupoId}` : `p:${p.id}`;
-    if (!vistas.has(k)) { vistas.add(k); claves.push(k); }
-  }
-  const total = claves.length;
-  const pagina = claves.slice((o.page - 1) * o.pageSize, o.page * o.pageSize);
-  const idsSueltos = pagina.filter((k) => k.startsWith('p:')).map((k) => k.slice(2));
-  const idsGrupo = pagina.filter((k) => k.startsWith('g:')).map((k) => k.slice(2));
-
+  const r = await renglonesDePagina(prisma, where, o.page, o.pageSize);
   const [productos, grupos] = await Promise.all([
     prisma.producto.findMany({
-      where: { empresaId, activo: true, OR: [{ id: { in: idsSueltos } }, { grupoId: { in: idsGrupo } }] },
+      where: { empresaId, activo: true, OR: [{ id: { in: r.idsSueltos } }, { grupoId: { in: r.idsGrupo } }] },
       include: INCLUDE_LISTADO,
       orderBy: { nombre: 'asc' },
     }),
-    prisma.repuestoGrupo.findMany({ where: { empresaId, id: { in: idsGrupo } }, select: { id: true, nombre: true, categoria: true, imagenUrl: true } }),
+    gruposPorId(prisma, empresaId, r.idsGrupo),
   ]);
   const items = (await conDatosDeCostos(empresaId, productos)) as (Record<string, unknown> & {
     id: string; grupoId: string | null; stockActual: Prisma.Decimal; soloCatalogo: boolean; precioVenta: Prisma.Decimal; varianteTipo: string | null;
   })[];
-  const porId = new Map(items.map((p) => [p.id, p]));
-  const grupoPor = new Map(grupos.map((g) => [g.id, g]));
-
-  type Item = (typeof items)[number];
-  type Fila =
-    | { tipo: 'producto'; producto: Item & { rojo: boolean } }
-    | { tipo: 'grupo'; grupo: (typeof grupos)[number]; stockTotal: number; rojo: boolean; variantes: ReturnType<typeof ordenarVariantes<Item>> };
-  const filas = pagina.flatMap((k): Fila[] => {
-    if (k.startsWith('p:')) {
-      const producto = porId.get(k.slice(2));
-      return producto ? [{ tipo: 'producto', producto: { ...producto, rojo: enRojo(producto) } }] : [];
-    }
-    const grupo = grupoPor.get(k.slice(2));
-    let variantes = items.filter((p) => p.grupoId === k.slice(2));
-    if (o.tengo) variantes = variantes.filter((p) => !enRojo(p));
-    if (!grupo || !variantes.length) return [];
-    return [{
-      tipo: 'grupo',
-      grupo,
-      stockTotal: stockTotal(variantes),
-      rojo: variantes.every((v) => enRojo(v)),
-      variantes: ordenarVariantes(variantes),
-    }];
-  });
-
-  return { filas, items, total, page: o.page, pageSize: o.pageSize, totalPages: Math.max(1, Math.ceil(total / o.pageSize)) };
+  const filas = armarFilas(r.pagina, items, grupos, { soloDisponibles: o.tengo });
+  return { filas, items, total: r.total, page: o.page, pageSize: o.pageSize, totalPages: r.totalPages };
 }
 
 // Datos propios de un repuesto (catálogo de Repuestos). Solo incluye los campos que vinieron.
