@@ -126,6 +126,9 @@ async function moverStock(db: Db, empresaId: string, delta: Map<string, number>,
 }
 
 async function ordenDeEmpresa(db: Db, empresaId: string, id: string) {
+  // Traba la fila hasta que termine la transacción: si en paralelo la cobran o la entregan,
+  // este cambio espera y después ve que ya está entregada (no se corrompe lo cobrado).
+  await db.$queryRaw`SELECT id FROM "OrdenServicio" WHERE id = ${id} AND "empresaId" = ${empresaId} FOR UPDATE`;
   const orden = await db.ordenServicio.findFirst({ where: { id, empresaId }, include: { items: true } });
   if (!orden) throw new ErrorServicio('Orden no encontrada.');
   return orden;
@@ -350,11 +353,11 @@ export async function lineasParaCobro(empresaId: string, ordenId: string) {
 /** Marca la orden como entregada y cobrada (se llama dentro de la transacción de la venta). */
 export async function marcarEntregadaPorVenta(tx: Db, empresaId: string, ordenId: string, ventaId: string, usuarioId: string | null, comprobante: string) {
   const r = await tx.ordenServicio.updateMany({
-    where: { id: ordenId, empresaId, ventaId: null },
+    where: { id: ordenId, empresaId, ventaId: null, entregadoAt: null },
     // Cobrar es entregar: la orden queda terminada y con la marca de entregada.
     data: { estado: 'TERMINADO', entregadoAt: new Date(), ventaId, stockDescontado: true },
   });
-  if (r.count !== 1) throw new ErrorServicio('La orden ya fue cobrada.');
+  if (r.count !== 1) throw new ErrorServicio('La orden ya fue entregada.');
   await tx.ordenServicioEvento.create({
     data: { ordenId, estadoNuevo: 'TERMINADO', detalle: `Entregada: cobrada en el POS · ${comprobante}`, usuarioId },
   });

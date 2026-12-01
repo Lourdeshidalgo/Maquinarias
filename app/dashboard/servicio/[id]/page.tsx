@@ -7,6 +7,7 @@ import { ArrowLeft, Wrench, Loader2, Save, Plus, Trash2, Printer, MessageCircle,
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { BadgeEstado } from '@/components/servicio/BadgeEstado';
+import FichaOrdenCerrada from '@/components/servicio/FichaOrdenCerrada';
 import { ESTADOS_COBRABLES, TIPOS_ORDEN, ACCESORIOS_FRECUENTES, FORMAS_PAGO_SENA, MODALIDADES, estaEntregada, estadoActual, infoEstado, infoModalidad, totalesServicio, transicionesDe, type EstadoServicio } from '@/lib/servicio/estados';
 import { formatMoney } from '@/lib/format';
 
@@ -275,6 +276,16 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
 
   if (cargando) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
   if (!esNueva && !orden) return <div className="card">{toastNode}No se encontró la orden. <Link href="/dashboard/servicio">Volver</Link></div>;
+
+  // Ya entregada: ficha de solo lectura, sin nada para modificar.
+  if (orden && cerrada) {
+    return (
+      <FichaOrdenCerrada orden={{
+        ...orden, ...datos, senaMonto: Number(orden.senaMonto) || 0,
+        items: items.map((i) => ({ tipo: i.tipo, descripcion: i.descripcion, codigo: i.codigo, cantidad: Number(i.cantidad) || 0, precioUnitario: Number(i.precioUnitario) || 0, aPedir: i.aPedir })),
+      }} />
+    );
+  }
 
   const estado = estadoActual(orden?.estado ?? 'PENDIENTE');
   const destinos = transicionesDe(estado, cerrada);
