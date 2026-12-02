@@ -5,7 +5,7 @@ import type { Prisma } from '@prisma/client';
 import { bloquearSinModuloMaquinaria, tieneModuloCostos } from '@/lib/modulos';
 import { obtenerConfigCostos, registrarCambioCostoManual, sincronizarProveedorPreferido } from '@/lib/costos-db';
 import { datosListaManual, precioCredito, type DatosListaManual } from '@/lib/costos';
-import { fijarListaUsdProducto } from '@/lib/costos-dolar';
+import { fijarListaProducto, fijarListaUsdProducto } from '@/lib/costos-dolar';
 import { cargarCotizaciones } from '@/lib/costos-db';
 import { cotizacionPara } from '@/lib/costos';
 import { filtroBusquedaProducto } from '@/lib/productos-busqueda';
@@ -86,6 +86,17 @@ async function validarListaUsd(
       { status: 400 }
     );
   }
+  return { costoLista: d.costoLista, incluyeIva: d.incluyeIva, bonificaciones: d.bonificaciones };
+}
+
+/** Precio de lista del proveedor cargado desde el lápiz de Stock (`lista`), en su moneda. Solo el dueño, con el módulo. */
+async function validarLista(req: NextRequest, empresaId: string, lista: unknown): Promise<DatosListaManual | null | NextResponse> {
+  if (lista === undefined || lista === null) return null;
+  if (req.headers.get('x-user-rol') === 'EMPLOYEE' || !(await tieneModuloCostos(empresaId))) {
+    return NextResponse.json({ error: MSG_COSTO_BLOQUEADO }, { status: 403 });
+  }
+  const d = datosListaManual(lista as { costoLista: unknown });
+  if (!d.ok) return NextResponse.json({ error: d.error.replace('un precio en dólares', 'un precio de lista') }, { status: 400 });
   return { costoLista: d.costoLista, incluyeIva: d.incluyeIva, bonificaciones: d.bonificaciones };
 }
 
@@ -182,7 +193,7 @@ export async function GET(req: NextRequest) {
 
 const INCLUDE_LISTADO = {
   codigos: { select: { id: true, codigo: true } },
-  proveedor: { select: { id: true, nombre: true } },
+  proveedor: { select: { id: true, nombre: true, bonificacionesBase: true } },
   proveedorProductos: {
     where: { preferido: true },
     select: { moneda: true, costoLista: true, incluyeIva: true, bonificaciones: true, precioContadoLista: true, precioTarjetaLista: true },
@@ -213,6 +224,9 @@ async function conDatosDeCostos(empresaId: string, productos: ProductoListado[])
             lista: pp
               ? {
                   costoLista: pp.costoLista.toNumber(), moneda: pp.moneda,
+                  // Para el lápiz del precio: costo = lista − bonificación (± IVA) (× dólar)
+                  bonificaciones: pp.bonificaciones, bonificacionesBase: p.proveedor?.bonificacionesBase ?? '',
+                  incluyeIva: pp.incluyeIva, ivaEnCosto: config.ivaEnCosto,
                   precioContado: pp.precioContadoLista ? pp.precioContadoLista.toNumber() : null,
                   precioTarjeta: pp.precioTarjetaLista ? pp.precioTarjetaLista.toNumber() : null,
                 }
@@ -641,6 +655,8 @@ export async function PATCH(req: NextRequest) {
     const proveedorFinal = proveedorId !== undefined ? proveedorId || null : prod.proveedorId;
     const listaUsdNueva = await validarListaUsd(req, empresaId, body.listaUsd, proveedorFinal);
     if (listaUsdNueva instanceof NextResponse) return listaUsdNueva;
+    const listaNueva = await validarLista(req, empresaId, body.lista);
+    if (listaNueva instanceof NextResponse) return listaNueva;
 
     // Recargo propio del producto (módulo de costos): solo el dueño.
     let margenData: { margenPorcentaje: number | null } | null = null;
@@ -741,6 +757,14 @@ export async function PATCH(req: NextRequest) {
         await fijarListaUsdProducto(empresaId, id, listaUsdNueva, getUserId(req));
       } catch (e) {
         return NextResponse.json({ error: `Se guardó el producto, pero no el costo en dólares: ${(e as Error).message}` }, { status: 400 });
+      }
+      return NextResponse.json(await prisma.producto.findUnique({ where: { id } }));
+    }
+    if (listaNueva) {
+      try {
+        await fijarListaProducto(empresaId, id, listaNueva, getUserId(req));
+      } catch (e) {
+        return NextResponse.json({ error: `Se guardó el producto, pero no el precio de lista: ${(e as Error).message}` }, { status: 400 });
       }
       return NextResponse.json(await prisma.producto.findUnique({ where: { id } }));
     }

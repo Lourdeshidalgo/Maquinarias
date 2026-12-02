@@ -179,29 +179,46 @@ export async function fijarListaUsdProducto(
   datos: DatosListaManual,
   usuarioId: string | null
 ) {
+  return fijarListaProducto(empresaId, productoId, datos, usuarioId, 'USD');
+}
+
+/**
+ * Precio de lista del proveedor cargado a mano (lápiz de Stock): en la moneda que ya tiene el
+ * vínculo (o la indicada). El costo y el precio de venta se recalculan con la bonificación, el IVA,
+ * el dólar si es USD y la ganancia del producto, con historial.
+ */
+export async function fijarListaProducto(
+  empresaId: string,
+  productoId: string,
+  datos: DatosListaManual,
+  usuarioId: string | null,
+  monedaPedida?: 'ARS' | 'USD'
+) {
   const vinculo = await prisma.proveedorProducto.findFirst({
     where: { empresaId, productoId, preferido: true },
     include: { proveedor: { select: { nombre: true } } },
   });
-  if (!vinculo) throw new Error('Elegí un proveedor para cargar el costo en dólares.');
+  if (!vinculo) throw new Error(monedaPedida === 'USD' ? 'Elegí un proveedor para cargar el costo en dólares.' : 'El producto no tiene lista de proveedor.');
+  const moneda = monedaPedida ?? (vinculo.moneda === 'USD' ? 'USD' : 'ARS');
   const cotizaciones = await cargarCotizaciones(empresaId);
-  if (cotizacionPara(cotizaciones, vinculo.proveedorId) === null) {
+  if (moneda === 'USD' && cotizacionPara(cotizaciones, vinculo.proveedorId) === null) {
     throw new Error(`No hay dólar cargado para ${vinculo.proveedor.nombre} ni dólar general. Cargalo en "Dólar por proveedor".`);
   }
-  const listaAnterior = vinculo.moneda === 'USD' ? n(vinculo.costoLista) : undefined;
-  const detalle = `Precio USD a mano: ${listaAnterior !== undefined ? `US$ ${listaAnterior} → ` : ''}US$ ${datos.costoLista}`;
+  const listaAnterior = vinculo.moneda === moneda ? n(vinculo.costoLista) : undefined;
+  const signo = moneda === 'USD' ? 'US$ ' : '$';
+  const detalle = `${moneda === 'USD' ? 'Precio USD a mano' : 'Precio de lista a mano'}: ${listaAnterior !== undefined ? `${signo}${listaAnterior} → ` : ''}${signo}${datos.costoLista}`;
   // Todo junto: si algo falla, el vínculo no queda en USD con el costo viejo.
   return prisma.$transaction(
     async (tx) => {
       await tx.proveedorProducto.update({
         where: { id: vinculo.id },
         data: {
-          moneda: 'USD', costoLista: datos.costoLista, incluyeIva: datos.incluyeIva, bonificaciones: datos.bonificaciones,
+          moneda, costoLista: datos.costoLista, incluyeIva: datos.incluyeIva, bonificaciones: datos.bonificaciones,
           costoActualizadoAt: new Date(), activo: true,
         },
       });
       const { filas } = await calcularFilas(empresaId, { productoId }, () => cotizacionPara(cotizaciones, vinculo.proveedorId), undefined, tx);
-      if (!filas.length) throw new Error('No se pudo calcular el costo en dólares de este producto.');
+      if (!filas.length) throw new Error(`No se pudo calcular el costo${moneda === 'USD' ? ' en dólares' : ''} de este producto.`);
       const conAnterior = filas.map((f) => ({ ...f, costoListaAnterior: listaAnterior }));
       const res = await aplicarFilas(tx, empresaId, conAnterior, 'AUTOMATICO', usuarioId, 'MANUAL', detalle);
       await tx.producto.update({ where: { id: productoId }, data: { costoActualizadoAt: new Date() } });
