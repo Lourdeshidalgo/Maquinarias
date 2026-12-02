@@ -11,6 +11,14 @@ import { anteriorConStock } from '@/lib/stock/variantes';
 import { ESTADOS_COBRABLES, estadoActual } from '@/lib/servicio/estados';
 import { cobraPrecioLista, precioListaDe, precioSegunPago } from '@/lib/precios';
 
+// Formas de pago del POS, en botones grandes (un toque).
+const FORMAS_PAGO_POS = [
+  { valor: 'Efectivo', etiqueta: 'Efectivo', icono: '💵' },
+  { valor: 'Tarjeta', etiqueta: 'Tarjeta', icono: '💳' },
+  { valor: 'Transferencia', etiqueta: 'Transferencia', icono: '📱' },
+  { valor: 'Cuenta Corriente', etiqueta: 'Cuenta corriente', icono: '⚖️' },
+];
+
 // Producto del buscador del POS (/api/tenant/pos/productos). Los Decimal llegan como texto.
 type ProductoPOS = {
   id: string; codigo: string; nombre: string; categoria: string; unidad: string;
@@ -53,6 +61,7 @@ export default function PosPage() {
   const [ordenCobro, setOrdenCobro] = useState<{ id: string; numero: number; sena: number; senaFormaPago: string | null } | null>(null);
   const ordenClienteRef = useRef<ClientePOS | null>(null);
   const [formaPago, setFormaPago] = useState('Efectivo');
+  const [verOpciones, setVerOpciones] = useState(false); // comprobante, descuento al total, neto e IVA
   const [descuentoTicketTipo, setDescuentoTicketTipo] = useState<'NINGUNO' | 'PORCENTAJE' | 'MONTO'>('NINGUNO');
   const [descuentoTicketValor, setDescuentoTicketValor] = useState('');
   const [tipoComprobanteSeleccionado, setTipoComprobanteSeleccionado] = useState('auto');
@@ -283,6 +292,8 @@ export default function PosPage() {
   };
 
   const requiereDatosFiscales = ['Factura A', 'Factura B', 'Factura C'].includes(tipoComprobanteSeleccionado);
+  // Comprobante con datos fiscales a cargar: "Más opciones" queda abierto para verlos.
+  const opcionesAbiertas = verOpciones || requiereDatosFiscales;
 
   useEffect(() => {
     if (tipoComprobanteSeleccionado === 'Factura A') {
@@ -804,9 +815,8 @@ export default function PosPage() {
         </div>
       )}
       {/* Title */}
-      <div style={{ marginBottom: '1.5rem' }}>
-        <h2 style={{ fontSize: '1.75rem', marginBottom: '0.25rem' }}>Facturación en Caja (POS)</h2>
-        <p style={{ color: 'var(--text-muted)' }}>Carga el carrito de compras del cliente y emite comprobantes oficiales.</p>
+      <div style={{ marginBottom: '0.75rem' }}>
+        <h2 style={{ fontSize: '1.35rem', margin: 0 }}>Facturación en Caja (POS)</h2>
       </div>
 
       {cajaCerrada.cerrado && (
@@ -815,71 +825,70 @@ export default function PosPage() {
         </div>
       )}
 
-      {/* BARCODE SCANNER BAR */}
-      <div
-        className="card"
-        style={{
-          marginBottom: '1rem',
-          padding: '0.85rem 1rem',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.75rem',
-          border: scanFeedback?.ok ? '2px solid #22c55e' : scanFeedback ? '2px solid #ef4444' : '2px solid var(--primary)',
-        }}
-      >
-        <ScanBarcode size={22} style={{ color: 'var(--primary)', flex: '0 0 auto' }} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <label style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '0.15rem' }}>
-            Lector de Código de Barras
-          </label>
-          <input
-            ref={scannerRef}
-            type="text"
-            className="form-input"
-            style={{ padding: '0.5rem 0.75rem', fontSize: '1.05rem', letterSpacing: '0.05em', fontFamily: 'monospace' }}
-            placeholder="Escanéa el código y presioná Enter para agregar al carrito"
-            value={barcodeInput}
-            onChange={(e) => setBarcodeInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                const code = barcodeInput.trim();
-                setBarcodeInput('');
-                if (code) {
-                  addScannedProduct(code);
-                }
-              }
-            }}
-            disabled={cajaCerrada.cerrado}
-            autoComplete="off"
-          />
-          {(scanError || scanFeedback) && (
-            <span style={{ fontSize: '0.78rem', marginTop: '0.2rem', display: 'block', color: scanFeedback?.ok ? '#15803d' : '#b91c1c' }}>
-              {scanError || scanFeedback?.msg}
-            </span>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            setScannerEnabled(!scannerEnabled);
-            if (!scannerEnabled) scannerRef.current?.focus();
-          }}
-          className="btn btn-secondary btn-sm"
-          style={{ flex: '0 0 auto', padding: '0.5rem 0.75rem' }}
-          title={scannerEnabled ? 'Apagar escáner global' : 'Encender escáner global'}
-        >
-          {scannerEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
-          <span>{scannerEnabled ? 'On' : 'Off'}</span>
-        </button>
-      </div>
-
       {loading ? (
         <p style={{ color: 'var(--text-muted)' }}>Cargando caja registradora...</p>
       ) : (
         <div className="pos-layout">
           {/* LEFT: PRODUCTS LIST */}
           <div className="pos-products">
+            {/* BARCODE SCANNER BAR */}
+            <div
+              className="card"
+              style={{
+                margin: 0,
+                padding: '0.6rem 0.85rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                border: scanFeedback?.ok ? '2px solid #22c55e' : scanFeedback ? '2px solid #ef4444' : '2px solid var(--primary)',
+              }}
+            >
+              <ScanBarcode size={22} style={{ color: 'var(--primary)', flex: '0 0 auto' }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <label style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '0.15rem' }}>
+                  Código de barras
+                </label>
+                <input
+                  ref={scannerRef}
+                  type="text"
+                  className="form-input"
+                  style={{ padding: '0.5rem 0.75rem', fontSize: '1.05rem', letterSpacing: '0.05em', fontFamily: 'monospace' }}
+                  placeholder="Escanéa el código y presioná Enter para agregar al carrito"
+                  value={barcodeInput}
+                  onChange={(e) => setBarcodeInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const code = barcodeInput.trim();
+                      setBarcodeInput('');
+                      if (code) {
+                        addScannedProduct(code);
+                      }
+                    }
+                  }}
+                  disabled={cajaCerrada.cerrado}
+                  autoComplete="off"
+                />
+                {(scanError || scanFeedback) && (
+                  <span style={{ fontSize: '0.78rem', marginTop: '0.2rem', display: 'block', color: scanFeedback?.ok ? '#15803d' : '#b91c1c' }}>
+                    {scanError || scanFeedback?.msg}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setScannerEnabled(!scannerEnabled);
+                  if (!scannerEnabled) scannerRef.current?.focus();
+                }}
+                className="btn btn-secondary btn-sm"
+                style={{ flex: '0 0 auto', padding: '0.5rem 0.75rem' }}
+                title={scannerEnabled ? 'Apagar escáner global' : 'Encender escáner global'}
+              >
+                {scannerEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                <span>{scannerEnabled ? 'On' : 'Off'}</span>
+              </button>
+            </div>
             <div className="card" style={{ padding: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <Search size={18} style={{ color: 'var(--text-muted)' }} />
               <input
@@ -926,8 +935,8 @@ export default function PosPage() {
           {/* RIGHT: BILLING CART */}
           <div className="pos-cart">
             <div className="pos-cart-header">
-              <h3 style={{ fontSize: '1.1rem' }}>🛒 Carrito de Compra</h3>
-              <span className="badge badge-success">{cart.length} items</span>
+              <h3 style={{ fontSize: '1.05rem', margin: 0 }}>🛒 Carrito</h3>
+              <span className="badge badge-success">{cart.length} {cart.length === 1 ? 'producto' : 'productos'}</span>
             </div>
 
             {ordenCobro && (
@@ -949,8 +958,8 @@ export default function PosPage() {
             )}
 
             {/* Select Customer */}
-            <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)' }}>
-              <label className="form-label">Cliente Receptor</label>
+            <div style={{ padding: '0.6rem 1rem', borderBottom: '1px solid var(--border-color)' }}>
+              <label className="form-label" style={{ fontSize: '0.75rem', marginBottom: 4 }}>Cliente</label>
               <SelectorClientePOS
                 cliente={clienteSel}
                 generico={clienteGenerico}
@@ -959,306 +968,304 @@ export default function PosPage() {
               />
             </div>
 
-            {/* Cart Items list */}
+            {/* Cart Items list: un renglón por producto, con − / + para la cantidad */}
             <div className="pos-cart-items">
-              {cart.map((item) => (
-                <div key={`${item.productoId}-${item.talle || 'sin-talle'}`} className="pos-cart-item" style={{ alignItems: 'stretch', gap: '0.75rem', padding: '0.9rem 0' }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ fontWeight: 800, fontSize: '1.05rem', display: 'block', color: 'var(--text-primary)' }}>
-                      {item.nombre}
-                    </span>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.15rem' }}>
-                      {item.unidad === 'g' || item.unidad === 'kg'
-                        ? `$${item.precioReferencia.toLocaleString('es-AR')} / kg`
-                        : `$${item.precioUnitario.toLocaleString('es-AR')} / ${item.unidad}`}
-                    </span>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.25rem' }}>
-                      {getCartPriceHint(item)}
-                    </span>
-                    {(() => {
-                      const dias = diasCostoDesactualizado(item.productoId);
-                      return dias !== null ? (
-                        <span style={{ fontSize: '0.75rem', color: '#b45309', display: 'flex', alignItems: 'center', gap: 4, marginTop: '0.25rem' }}>
-                          <Info size={12} /> Costo sin actualizar hace {dias} días: el precio puede estar atrasado.
-                        </span>
-                      ) : null;
-                    })()}
-                    {(item.talle || (productos.find((p) => p.id === item.productoId)?.talles || []).length > 0) && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.35rem' }}>
-                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Talle</span>
-                        <select
-                          className="form-select"
-                          value={item.talle || ''}
-                          onChange={(e) => updateCartTalle(item.productoId, item.talle || null, e.target.value)}
-                          disabled={cajaCerrada.cerrado}
-                          style={{ width: 'auto', padding: '0.2rem 0.5rem', fontSize: '0.8rem' }}
-                        >
-                          {!(productos.find((p) => p.id === item.productoId)?.talles || []).includes(item.talle) && item.talle && (
-                            <option value={item.talle}>{item.talle}</option>
-                          )}
-                          {(productos.find((p) => p.id === item.productoId)?.talles || []).map((t: string) => (
-                            <option key={t} value={t}>{t}</option>
-                          ))}
-                        </select>
+              {cart.map((item) => {
+                const paso = item.unidad === 'kg' || item.unidad === 'g' ? 100 : 1;
+                const valor = Number(getCartInputValue(item)) || 0;
+                const talles: string[] = productos.find((p) => p.id === item.productoId)?.talles || [];
+                const dias = diasCostoDesactualizado(item.productoId);
+                return (
+                  <div key={`${item.productoId}-${item.talle || 'sin-talle'}`} className="pos-cart-item">
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.98rem', lineHeight: 1.25 }}>{item.nombre}</div>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 2 }}>{getCartPriceHint(item)}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: 4, flexWrap: 'wrap' }}>
+                        {(item.talle || talles.length > 0) && (
+                          <select
+                            className="form-select" aria-label={`Talle de ${item.nombre}`}
+                            value={item.talle || ''}
+                            onChange={(e) => updateCartTalle(item.productoId, item.talle || null, e.target.value)}
+                            disabled={cajaCerrada.cerrado}
+                            style={{ width: 'auto', padding: '0.15rem 0.45rem', fontSize: '0.78rem' }}
+                          >
+                            {!talles.includes(item.talle) && item.talle && <option value={item.talle}>{item.talle}</option>}
+                            {talles.map((t) => <option key={t} value={t}>Talle {t}</option>)}
+                          </select>
+                        )}
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                          <input
+                            type="number" min="0" max="100" step="1" className="form-input" placeholder="0" aria-label={`Descuento de ${item.nombre}`}
+                            value={item.descuentoPorcentaje || ''}
+                            onChange={(e) => updateCartDescuento(item.productoId, item.talle || null, e.target.value)}
+                            disabled={cajaCerrada.cerrado}
+                            style={{ width: 48, padding: '0.15rem 0.3rem', fontSize: '0.76rem', textAlign: 'center' }}
+                          />
+                          % desc.
+                        </label>
                       </div>
-                    )}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.35rem', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: '1rem', color: 'var(--primary)', fontWeight: 900 }}>
-                        ${(item.subtotal * (1 - (item.descuentoPorcentaje || 0) / 100)).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
-                      </span>
-                      {item.descuentoPorcentaje > 0 && (
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textDecoration: 'line-through' }}>
-                          ${item.subtotal.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
-                        </span>
+                      {dias !== null && (
+                        <div style={{ fontSize: '0.72rem', color: '#b45309', display: 'flex', alignItems: 'center', gap: 4, marginTop: 3 }}>
+                          <Info size={11} /> Costo sin actualizar hace {dias} días: el precio puede estar atrasado.
+                        </div>
                       )}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+                      <div className="pos-stepper">
+                        <button
+                          type="button" aria-label={`Uno menos de ${item.nombre}`}
+                          disabled={cajaCerrada.cerrado || valor - paso <= 0}
+                          onClick={() => updateCartQty(item.productoId, item.talle || null, String(valor - paso))}
+                        >−</button>
                         <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="1"
-                          className="form-input"
-                          placeholder="0"
-                          value={item.descuentoPorcentaje || ''}
-                          onChange={(e) => updateCartDescuento(item.productoId, item.talle || null, e.target.value)}
+                          type="number" min="1" aria-label={`Cantidad de ${item.nombre}`}
+                          value={getCartInputValue(item)}
+                          onChange={(e) => updateCartQty(item.productoId, item.talle || null, e.target.value)}
                           disabled={cajaCerrada.cerrado}
-                          style={{ width: '56px', padding: '0.25rem 0.4rem', fontSize: '0.75rem', textAlign: 'center' }}
                         />
-                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>% off</span>
+                        <button
+                          type="button" aria-label={`Uno más de ${item.nombre}`}
+                          disabled={cajaCerrada.cerrado}
+                          onClick={() => updateCartQty(item.productoId, item.talle || null, String(valor + paso))}
+                        >+</button>
+                      </div>
+                      {getCartInputUnit(item) !== 'unidad' && <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{getCartInputUnit(item)}</span>}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <div style={{ textAlign: 'right' }}>
+                          <div style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--primary)' }}>
+                            ${(item.subtotal * (1 - (item.descuentoPorcentaje || 0) / 100)).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+                          </div>
+                          {item.descuentoPorcentaje > 0 && (
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textDecoration: 'line-through' }}>
+                              ${item.subtotal.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button" aria-label={`Quitar ${item.nombre}`} title="Quitar del carrito"
+                          onClick={() => removeFromCart(item.productoId, item.talle || null)}
+                          className="btn btn-secondary btn-sm"
+                          style={{ padding: '0.35rem', border: 'none', color: '#ef4444', background: 'transparent' }}
+                          disabled={cajaCerrada.cerrado}
+                        >
+                          <Trash2 size={16} />
+                        </button>
                       </div>
                     </div>
                   </div>
-
-                  <div style={{ display: 'flex', alignItems: 'stretch', gap: '0.5rem' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', alignItems: 'stretch', minWidth: '124px' }}>
-                      <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Cantidad</label>
-                      <input
-                        type="number"
-                        step={item.unidad === 'unidad' ? '1' : '1'}
-                        min="1"
-                        className="form-input"
-                        style={{ width: '124px', padding: '0.65rem 0.75rem', textAlign: 'center', fontSize: '1.15rem', fontWeight: 800 }}
-                        value={getCartInputValue(item)}
-                        onChange={(e) => updateCartQty(item.productoId, item.talle || null, e.target.value)}
-                        disabled={cajaCerrada.cerrado}
-                      />
-                      <span style={{ fontSize: '0.8rem', color: 'var(--primary)', fontWeight: 800, textAlign: 'center' }}>{getCartInputUnit(item)}</span>
-                    </div>
-                    <button
-                      onClick={() => removeFromCart(item.productoId, item.talle || null)}
-                      className="btn btn-secondary btn-sm"
-                      style={{ padding: '0.4rem', border: 'none', color: '#ef4444' }}
-                      disabled={cajaCerrada.cerrado}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
               {cart.length === 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flex: 1, opacity: 0.5 }}>
-                  <ShoppingCart size={48} style={{ marginBottom: '1rem' }} />
-                  <p>Carrito de compras vacío</p>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flex: 1, opacity: 0.5, textAlign: 'center' }}>
+                  <ShoppingCart size={40} style={{ marginBottom: '0.75rem' }} />
+                  <p style={{ margin: 0 }}>Carrito vacío</p>
+                  <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem' }}>Escaneá un código o tocá un producto de la izquierda.</p>
                 </div>
               )}
             </div>
 
-            {/* Cart checkout Summary */}
+            {/* Cobro: siempre a la vista (no se mueve con la lista) */}
             <div className="pos-cart-summary">
-              {/* Payment Method */}
-              <div className="form-group" style={{ marginBottom: '0.75rem' }}>
-                <label className="form-label" style={{ fontSize: '0.8rem' }}>Forma de Pago</label>
-                <select
-                  className="form-select"
-                  style={{ padding: '0.5rem 0.75rem', fontSize: '0.9rem' }}
-                  value={formaPago}
-                  onChange={(e) => cambiarFormaPago(e.target.value)}
-                  disabled={cajaCerrada.cerrado}
-                >
-                  <option value="Efectivo">💵 Efectivo</option>
-                  <option value="Tarjeta">💳 Tarjeta (Crédito/Débito)</option>
-                  <option value="Transferencia">📱 Transferencia (Mercado Pago/CBU)</option>
-                  <option value="Cuenta Corriente">⚖️ Cuenta Corriente (A cuenta/Fiado)</option>
-                </select>
-                {hayPrecioLista && (
-                  <div style={{ fontSize: '0.76rem', marginTop: 4, color: cobraPrecioLista(formaPago) ? '#b45309' : '#15803d' }}>
-                    {cobraPrecioLista(formaPago) ? `Con ${formaPago.toLowerCase()} se cobra el precio de lista.` : 'En efectivo se cobra el precio de efectivo.'}
-                  </div>
-                )}
-              </div>
-
-              {/* Invoice Type Select */}
-              <div className="form-group" style={{ marginBottom: '0.75rem' }}>
-                <label className="form-label" style={{ fontSize: '0.8rem' }}>Tipo de Comprobante</label>
-                <select
-                  className="form-select"
-                  style={{ padding: '0.5rem 0.75rem', fontSize: '0.9rem' }}
-                  value={tipoComprobanteSeleccionado}
-                  onChange={(e) => setTipoComprobanteSeleccionado(e.target.value)}
-                  disabled={cajaCerrada.cerrado}
-                >
-                  <option value="auto">📄 AFIP Fiscal (Automático A/B/C)</option>
-                  <option value="Factura A">Factura A</option>
-                  <option value="Factura B">Factura B</option>
-                  <option value="Factura C">Factura C</option>
-                  <option value="Factura X">❌ Ticket X (No Fiscal / Factura X)</option>
-                </select>
-              </div>
-
-              {requiereDatosFiscales && (
-                <div style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '0.75rem', marginBottom: '0.75rem', backgroundColor: 'var(--bg-secondary)' }}>
-                  <strong style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.65rem' }}>Datos fiscales del receptor</strong>
-                  <div style={{ display: 'grid', gridTemplateColumns: '0.8fr 1.2fr', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                    <select
-                      className="form-select"
-                      value={facturacionTipoDoc}
-                      onChange={(e) => setFacturacionTipoDoc(e.target.value)}
-                      disabled={cajaCerrada.cerrado || tipoComprobanteSeleccionado === 'Factura A'}
-                    >
-                      <option value="CUIT">CUIT</option>
-                      <option value="DNI">DNI</option>
-                      <option value="99">Sin identificar</option>
-                    </select>
-                    <input
-                      className="form-input"
-                      placeholder={facturacionTipoDoc === 'CUIT' ? 'CUIT sin guiones' : 'Número documento'}
-                      value={facturacionNroDoc}
-                      onChange={(e) => setFacturacionNroDoc(e.target.value)}
-                      disabled={cajaCerrada.cerrado}
-                    />
-                  </div>
-                  <input
-                    className="form-input"
-                    placeholder="Razón social / Nombre completo"
-                    value={facturacionRazonSocial}
-                    onChange={(e) => setFacturacionRazonSocial(e.target.value)}
+              <div className="pos-pago-grid" role="radiogroup" aria-label="Forma de pago">
+                {FORMAS_PAGO_POS.map((f) => (
+                  <button
+                    key={f.valor} type="button" role="radio" aria-checked={formaPago === f.valor}
+                    className={`pos-pago${formaPago === f.valor ? ' activo' : ''}`}
+                    onClick={() => cambiarFormaPago(f.valor)}
                     disabled={cajaCerrada.cerrado}
-                    style={{ marginBottom: '0.5rem' }}
-                  />
-                  <select
-                    className="form-select"
-                    value={facturacionCondicionIva}
-                    onChange={(e) => setFacturacionCondicionIva(e.target.value)}
-                    disabled={cajaCerrada.cerrado || tipoComprobanteSeleccionado === 'Factura A'}
-                    style={{ marginBottom: '0.5rem' }}
                   >
-                    <option value="Consumidor Final">Consumidor Final</option>
-                    <option value="Responsable Inscripto">Responsable Inscripto</option>
-                    <option value="Monotributista">Monotributista</option>
-                    <option value="Exento">Exento</option>
-                  </select>
-                  <input
-                    className="form-input"
-                    placeholder="Dirección fiscal (opcional)"
-                    value={facturacionDireccion}
-                    onChange={(e) => setFacturacionDireccion(e.target.value)}
-                    disabled={cajaCerrada.cerrado}
-                    style={{ marginBottom: '0.5rem' }}
-                  />
-                  <input
-                    className="form-input"
-                    type="email"
-                    placeholder="Email (opcional)"
-                    value={facturacionEmail}
-                    onChange={(e) => setFacturacionEmail(e.target.value)}
-                    disabled={cajaCerrada.cerrado}
-                  />
-                  <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.5rem' }}>
-                    Si el documento ya existe, se usa el cliente registrado; si no existe, se crea automáticamente.
-                  </p>
+                    <span aria-hidden="true">{f.icono}</span> {f.etiqueta}
+                  </button>
+                ))}
+              </div>
+              {hayPrecioLista && (
+                <div style={{ fontSize: '0.76rem', color: cobraPrecioLista(formaPago) ? '#b45309' : '#15803d' }}>
+                  {cobraPrecioLista(formaPago) ? `Con ${formaPago.toLowerCase()} se cobra el precio de lista.` : 'En efectivo se cobra el precio de efectivo.'}
                 </div>
               )}
 
-              {/* Descuento sobre el total del ticket */}
-              <div className="form-group" style={{ marginBottom: '0.75rem' }}>
-                <label className="form-label" style={{ fontSize: '0.8rem' }}>Descuento sobre el total</label>
-                <div style={{ display: 'flex', gap: '0.4rem' }}>
-                  <select
-                    className="form-select"
-                    style={{ padding: '0.5rem 0.6rem', fontSize: '0.85rem', flex: '1 1 auto' }}
-                    value={descuentoTicketTipo}
-                    onChange={(e) => setDescuentoTicketTipo(e.target.value as any)}
-                    disabled={cajaCerrada.cerrado}
-                  >
-                    <option value="NINGUNO">Sin descuento</option>
-                    <option value="PORCENTAJE">% Porcentaje</option>
-                    <option value="MONTO">$ Monto fijo</option>
-                  </select>
-                  {descuentoTicketTipo !== 'NINGUNO' && (
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      className="form-input"
-                      placeholder={descuentoTicketTipo === 'PORCENTAJE' ? '%' : '$'}
-                      value={descuentoTicketValor}
-                      onChange={(e) => setDescuentoTicketValor(e.target.value)}
+              {/* Lo que se usa poco: comprobante, descuento al total, neto e IVA */}
+              <button
+                type="button" className="pos-opciones-toggle" aria-expanded={opcionesAbiertas}
+                onClick={() => setVerOpciones((v) => !v)}
+              >
+                <span>
+                  {tipoComprobanteSeleccionado === 'auto' ? 'Factura automática' : tipoComprobanteSeleccionado === 'Factura X' ? 'Ticket X (no fiscal)' : tipoComprobanteSeleccionado}
+                  {descuentoTicketTipo !== 'NINGUNO' && Number(descuentoTicketValor) > 0
+                    ? ` · desc. ${descuentoTicketTipo === 'PORCENTAJE' ? `${descuentoTicketValor}%` : `$${descuentoTicketValor}`}`
+                    : ''}
+                </span>
+                <span style={{ color: 'var(--primary)', fontWeight: 600 }}>{opcionesAbiertas ? 'Menos opciones ▲' : 'Más opciones ▼'}</span>
+              </button>
+
+              {opcionesAbiertas && (
+                <div className="pos-opciones">
+                  <div className="form-group">
+                    <label className="form-label" style={{ fontSize: '0.78rem' }}>Tipo de comprobante</label>
+                    <select
+                      className="form-select"
+                      style={{ padding: '0.45rem 0.7rem', fontSize: '0.88rem' }}
+                      value={tipoComprobanteSeleccionado}
+                      onChange={(e) => setTipoComprobanteSeleccionado(e.target.value)}
                       disabled={cajaCerrada.cerrado}
-                      style={{ width: '90px', padding: '0.5rem 0.6rem', fontSize: '0.85rem' }}
-                    />
-                  )}
-                </div>
-              </div>
-
-              {/* Tax totals */}
-              <div style={{ fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Neto Gravado:</span>
-                  <span>${totals.subtotal.toFixed(2)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>IVA Acumulado:</span>
-                  <span>${totals.iva.toFixed(2)}</span>
-                </div>
-                {totals.descuentoTotal > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d', fontWeight: 700 }}>
-                    <span>Descuento total:</span>
-                    <span>-${totals.descuentoTotal.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span>
+                    >
+                      <option value="auto">📄 AFIP Fiscal (Automático A/B/C)</option>
+                      <option value="Factura A">Factura A</option>
+                      <option value="Factura B">Factura B</option>
+                      <option value="Factura C">Factura C</option>
+                      <option value="Factura X">❌ Ticket X (No Fiscal / Factura X)</option>
+                    </select>
                   </div>
-                )}
-              </div>
 
-              {/* Final total. Cobro de una orden con seña: se factura el total y se cobra la diferencia. */}
-              {senaACuenta > 0 ? (
+                  {requiereDatosFiscales && (
+                    <div style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '0.75rem', backgroundColor: 'var(--bg-secondary)' }}>
+                      <strong style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.65rem' }}>Datos fiscales del receptor</strong>
+                      <div style={{ display: 'grid', gridTemplateColumns: '0.8fr 1.2fr', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                        <select
+                          className="form-select"
+                          value={facturacionTipoDoc}
+                          onChange={(e) => setFacturacionTipoDoc(e.target.value)}
+                          disabled={cajaCerrada.cerrado || tipoComprobanteSeleccionado === 'Factura A'}
+                        >
+                          <option value="CUIT">CUIT</option>
+                          <option value="DNI">DNI</option>
+                          <option value="99">Sin identificar</option>
+                        </select>
+                        <input
+                          className="form-input"
+                          placeholder={facturacionTipoDoc === 'CUIT' ? 'CUIT sin guiones' : 'Número documento'}
+                          value={facturacionNroDoc}
+                          onChange={(e) => setFacturacionNroDoc(e.target.value)}
+                          disabled={cajaCerrada.cerrado}
+                        />
+                      </div>
+                      <input
+                        className="form-input"
+                        placeholder="Razón social / Nombre completo"
+                        value={facturacionRazonSocial}
+                        onChange={(e) => setFacturacionRazonSocial(e.target.value)}
+                        disabled={cajaCerrada.cerrado}
+                        style={{ marginBottom: '0.5rem' }}
+                      />
+                      <select
+                        className="form-select"
+                        value={facturacionCondicionIva}
+                        onChange={(e) => setFacturacionCondicionIva(e.target.value)}
+                        disabled={cajaCerrada.cerrado || tipoComprobanteSeleccionado === 'Factura A'}
+                        style={{ marginBottom: '0.5rem' }}
+                      >
+                        <option value="Consumidor Final">Consumidor Final</option>
+                        <option value="Responsable Inscripto">Responsable Inscripto</option>
+                        <option value="Monotributista">Monotributista</option>
+                        <option value="Exento">Exento</option>
+                      </select>
+                      <input
+                        className="form-input"
+                        placeholder="Dirección fiscal (opcional)"
+                        value={facturacionDireccion}
+                        onChange={(e) => setFacturacionDireccion(e.target.value)}
+                        disabled={cajaCerrada.cerrado}
+                        style={{ marginBottom: '0.5rem' }}
+                      />
+                      <input
+                        className="form-input"
+                        type="email"
+                        placeholder="Email (opcional)"
+                        value={facturacionEmail}
+                        onChange={(e) => setFacturacionEmail(e.target.value)}
+                        disabled={cajaCerrada.cerrado}
+                      />
+                      <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.5rem' }}>
+                        Si el documento ya existe, se usa el cliente registrado; si no existe, se crea automáticamente.
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="form-group">
+                    <label className="form-label" style={{ fontSize: '0.78rem' }}>Descuento sobre el total</label>
+                    <div style={{ display: 'flex', gap: '0.4rem' }}>
+                      <select
+                        className="form-select"
+                        style={{ padding: '0.45rem 0.6rem', fontSize: '0.85rem', flex: '1 1 auto' }}
+                        value={descuentoTicketTipo}
+                        onChange={(e) => setDescuentoTicketTipo(e.target.value as any)}
+                        disabled={cajaCerrada.cerrado}
+                      >
+                        <option value="NINGUNO">Sin descuento</option>
+                        <option value="PORCENTAJE">% Porcentaje</option>
+                        <option value="MONTO">$ Monto fijo</option>
+                      </select>
+                      {descuentoTicketTipo !== 'NINGUNO' && (
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          className="form-input"
+                          placeholder={descuentoTicketTipo === 'PORCENTAJE' ? '%' : '$'}
+                          value={descuentoTicketValor}
+                          onChange={(e) => setDescuentoTicketValor(e.target.value)}
+                          disabled={cajaCerrada.cerrado}
+                          style={{ width: '90px', padding: '0.45rem 0.6rem', fontSize: '0.85rem' }}
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  <div style={{ fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '0.2rem', color: 'var(--text-muted)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span>Neto gravado:</span>
+                      <span>${totals.subtotal.toFixed(2)}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span>IVA:</span>
+                      <span>${totals.iva.toFixed(2)}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {totals.descuentoTotal > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d', fontWeight: 700, fontSize: '0.9rem' }}>
+                  <span>Descuento:</span>
+                  <span>-${totals.descuentoTotal.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span>
+                </div>
+              )}
+
+              {/* Cobro de una orden con seña: se factura el total y se cobra la diferencia. */}
+              {senaACuenta > 0 && (
                 <>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.95rem', marginTop: '0.25rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem' }}>
                     <span>Total de la factura:</span>
                     <span style={{ fontWeight: 600 }}>${totals.total.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.95rem', color: '#15803d', fontWeight: 700 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#15803d', fontWeight: 700 }}>
                     <span>Seña ya cobrada{ordenCobro?.senaFormaPago ? ` (${ordenCobro.senaFormaPago})` : ''}:</span>
                     <span>-${senaACuenta.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.25rem 0' }}>
-                    <strong style={{ fontSize: '1.2rem' }}>A cobrar ahora:</strong>
-                    <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>
-                      ${aCobrarAhora.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
-                    </strong>
-                  </div>
                 </>
-              ) : (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.25rem 0' }}>
-                  <strong style={{ fontSize: '1.2rem' }}>Total General:</strong>
-                  <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>
-                    ${totals.total.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
-                  </strong>
-                </div>
               )}
 
               {faltaIdentificarComprador && (
-                <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'flex-start', padding: '0.6rem 0.75rem', margin: '0.5rem 0', backgroundColor: '#fef3c7', color: '#92400e', borderRadius: 'var(--radius-sm)', fontSize: '0.82rem' }}>
-                  <Info size={16} style={{ flex: '0 0 auto', marginTop: '0.1rem' }} />
-                  <span>{mensajeIdentificacion(umbralIdentificacion)} Elegí un cliente con documento o cargá sus datos en el tipo de comprobante.</span>
+                <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'flex-start', padding: '0.55rem 0.7rem', backgroundColor: '#fef3c7', color: '#92400e', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem' }}>
+                  <Info size={15} style={{ flex: '0 0 auto', marginTop: '0.1rem' }} />
+                  <span>{mensajeIdentificacion(umbralIdentificacion)} Elegí un cliente con documento o cargá sus datos en &quot;Más opciones&quot;.</span>
                 </div>
               )}
 
               <button
                 onClick={handleCheckout}
                 className="btn btn-primary btn-lg pos-checkout-button"
-                style={{ width: '100%', padding: '0.85rem' }}
                 disabled={submitting || cart.length === 0 || cajaCerrada.cerrado}
               >
-                {cajaCerrada.cerrado ? 'Caja cerrada por Cierre Z' : submitting ? 'Emitiendo CAE AFIP...' : 'Emitir Factura y Cobrar'}
+                {cajaCerrada.cerrado ? 'Caja cerrada por Cierre Z' : submitting ? 'Emitiendo comprobante…' : (
+                  <>
+                    <span>{senaACuenta > 0 ? 'Cobrar ahora' : 'Cobrar'}</span>
+                    <span style={{ fontSize: '1.45rem', fontWeight: 800 }}>
+                      ${(senaACuenta > 0 ? aCobrarAhora : totals.total).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+                    </span>
+                  </>
+                )}
               </button>
             </div>
           </div>
