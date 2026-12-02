@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
       prisma.producto.findMany({
         where,
         select: {
-          id: true, codigo: true, nombre: true, categoria: true, imagenUrl: true, precioVenta: true, stockActual: true,
+          id: true, codigo: true, nombre: true, categoria: true, imagenUrl: true, precioVenta: true, precioLista: true, stockActual: true,
           soloCatalogo: true, marca: true, codigoFabricante: true, createdAt: true,
           grupo: { select: { id: true, nombre: true, imagenUrl: true } }, // variantes: una tarjeta por repuesto en el PDF
           proveedor: { select: { id: true, nombre: true } },
@@ -82,6 +82,7 @@ export async function GET(req: NextRequest) {
           proveedor: v?.proveedor.nombre ?? p.proveedor?.nombre ?? null,
           cantidadProveedores: p._count.proveedorProductos,
           precioVenta: precio,
+          precioLista: p.precioLista ? n(p.precioLista) : null, // precio de lista propio del producto
           precioCredito: precioCredito(precio, n(config.recargoCredito), config.redondeo),
           stockActual: n(p.stockActual),
           soloCatalogo: p.soloCatalogo,

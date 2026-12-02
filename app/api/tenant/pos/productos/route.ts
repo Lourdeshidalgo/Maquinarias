@@ -21,7 +21,7 @@ import { enRojo, ordenarVariantes } from '@/lib/stock/variantes';
 const POR_PAGINA = 24;
 
 const SELECT = {
-  id: true, codigo: true, nombre: true, categoria: true, unidad: true, precioVenta: true, ivaPorcentaje: true,
+  id: true, codigo: true, nombre: true, categoria: true, unidad: true, precioVenta: true, precioLista: true, ivaPorcentaje: true,
   stockActual: true, talles: true, imagenUrl: true, costoActualizadoAt: true, soloCatalogo: true,
   codigoFabricante: true, ubicacion: true, grupoId: true, varianteTipo: true, createdAt: true,
   codigos: { select: { id: true, codigo: true } },
@@ -29,7 +29,7 @@ const SELECT = {
 type Producto = Prisma.ProductoGetPayload<{ select: typeof SELECT }>;
 
 // Mismos tipos que devolvía /api/tenant/productos al POS (Decimal → string en el JSON).
-const paraJson = (p: Producto) => ({ ...p, precioVenta: p.precioVenta.toString(), ivaPorcentaje: p.ivaPorcentaje.toString(), stockActual: p.stockActual.toString() });
+const paraJson = (p: Producto) => ({ ...p, precioVenta: p.precioVenta.toString(), precioLista: p.precioLista?.toString() ?? null, ivaPorcentaje: p.ivaPorcentaje.toString(), stockActual: p.stockActual.toString() });
 
 export async function GET(req: NextRequest) {
   try {

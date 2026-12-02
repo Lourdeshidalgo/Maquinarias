@@ -23,8 +23,18 @@ export function cantidadValida(v: unknown): number | null {
 export type ProductoExportar = {
   codigo: string; nombre: string; categoria: string | null; marca: string | null;
   precioVenta: number; precioCredito: number;
+  precioLista?: number | null; // precio de lista propio (el que cobra el POS con tarjeta/transferencia)
   lista: { precioContado: number | null; precioTarjeta: number | null } | null;
 };
+
+/**
+ * Precios para el cliente. Si el producto tiene precio de lista propio, son los mismos que cobra el
+ * Punto de venta (efectivo y lista). Si no, los que trae la lista del proveedor o los del sistema.
+ */
+export function preciosParaCliente(it: ProductoExportar): { efectivo: number; tarjeta: number } {
+  if (it.precioLista && it.precioLista > 0) return { efectivo: it.precioVenta, tarjeta: it.precioLista };
+  return { efectivo: it.lista?.precioContado ?? it.precioVenta, tarjeta: it.lista?.precioTarjeta ?? it.precioCredito };
+}
 export type FilaExportar = { codigo: string; nombre: string; efectivo: number; tarjeta: number };
 export type GrupoExportar = { categoria: string; filas: FilaExportar[] };
 
@@ -36,8 +46,7 @@ export function gruposParaExportar(items: ProductoExportar[]): GrupoExportar[] {
   const grupos = new Map<string, FilaExportar[]>();
   for (const it of items) {
     const categoria = (it.categoria || '').trim() || 'Otros';
-    const efectivo = it.lista?.precioContado ?? it.precioVenta;
-    const tarjeta = it.lista?.precioTarjeta ?? it.precioCredito;
+    const { efectivo, tarjeta } = preciosParaCliente(it);
     if (!(efectivo > 0)) continue; // sin precio no se manda
     const nombre = it.marca && !it.nombre.toLowerCase().includes(it.marca.toLowerCase()) ? `${it.nombre} (${it.marca})` : it.nombre;
     if (!grupos.has(categoria)) grupos.set(categoria, []);
@@ -78,10 +87,7 @@ export const MAX_TARJETAS_PDF = 300;
  * si ninguna hay, la más barata y "A pedido"). Cada tarjeta dice "Disponible" o "A pedido".
  */
 export function tarjetasParaClientes(items: ProductoTarjeta[]): GrupoTarjetas[] {
-  const precios = (it: ProductoTarjeta) => ({
-    efectivo: it.lista?.precioContado ?? it.precioVenta,
-    tarjeta: it.lista?.precioTarjeta ?? it.precioCredito,
-  });
+  const precios = preciosParaCliente;
   const disponible = (it: ProductoTarjeta) => !it.soloCatalogo && it.stockActual > 0;
   const conNombre = (it: ProductoTarjeta, nombre: string) =>
     it.marca && !nombre.toLowerCase().includes(it.marca.toLowerCase()) ? `${nombre} (${it.marca})` : nombre;

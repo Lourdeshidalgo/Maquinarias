@@ -702,6 +702,14 @@ export async function PATCH(req: NextRequest) {
     if (costoPackaging !== undefined) data.costoPackaging = parseFloat(costoPackaging) || 0;
     if (costoEnvio !== undefined) data.costoEnvio = parseFloat(costoEnvio) || 0;
     if (precioVenta !== undefined) data.precioVenta = parseFloat(precioVenta) || 0;
+    // Precio de lista (tarjeta, transferencia, cuenta corriente). Vacío = un solo precio.
+    if (body.precioLista !== undefined) {
+      const l = body.precioLista === '' || body.precioLista === null ? null : parseFloat(String(body.precioLista).replace(',', '.'));
+      if (l !== null && (!Number.isFinite(l) || l <= 0 || l >= 1e12)) {
+        return NextResponse.json({ error: 'El precio de lista tiene que ser mayor a cero (o dejalo vacío).' }, { status: 400 });
+      }
+      data.precioLista = l;
+    }
     if (ivaPorcentaje !== undefined) data.ivaPorcentaje = parseFloat(ivaPorcentaje) || 21.0;
     if (stockActual !== undefined) data.stockActual = parseFloat(stockActual) || 0;
     if (stockMinimo !== undefined) data.stockMinimo = parseFloat(stockMinimo) || 0;

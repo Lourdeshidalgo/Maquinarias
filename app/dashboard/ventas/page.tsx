@@ -9,11 +9,12 @@ import { requiereIdentificacion, mensajeIdentificacion } from '@/lib/identificac
 import { useConfirm } from '@/components/ConfirmDialog';
 import { anteriorConStock } from '@/lib/stock/variantes';
 import { ESTADOS_COBRABLES, estadoActual } from '@/lib/servicio/estados';
+import { cobraPrecioLista, precioListaDe, precioSegunPago } from '@/lib/precios';
 
 // Producto del buscador del POS (/api/tenant/pos/productos). Los Decimal llegan como texto.
 type ProductoPOS = {
   id: string; codigo: string; nombre: string; categoria: string; unidad: string;
-  precioVenta: string; ivaPorcentaje: string; stockActual: string; talles?: string[]; imagenUrl?: string | null;
+  precioVenta: string; precioLista?: string | null; ivaPorcentaje: string; stockActual: string; talles?: string[]; imagenUrl?: string | null;
   costoActualizadoAt?: string; createdAt?: string; soloCatalogo?: boolean; codigoFabricante?: string | null; ubicacion?: string | null;
   codigos?: { id: string; codigo: string }[];
   // Módulo de maquinaria: rojo y variantes
@@ -156,17 +157,32 @@ export default function PosPage() {
     }
   };
 
-  const getEffectiveUnitPrice = (product: any) => {
-    const price = parseFloat(product.precioVenta);
+  // Efectivo: el precio de venta de siempre. Otra forma de pago: el de lista, si el producto lo tiene.
+  const getEffectiveUnitPrice = (product: any, fp: string = formaPago) => {
+    const price = precioSegunPago(product, fp);
     return product.unidad === 'g' ? price / 1000 : price;
   };
 
   const getPriceLabel = (product: any) => {
     const price = parseFloat(product.precioVenta).toLocaleString('es-AR');
-    if (product.unidad === 'g') return `$${price} / kg`;
-    if (product.unidad === 'kg') return `$${price} / kg`;
-    return `$${price} / unidad`;
+    const lista = precioListaDe(product);
+    const lineaLista = lista !== null ? ` · lista $${lista.toLocaleString('es-AR')}` : '';
+    if (product.unidad === 'g') return `$${price} / kg${lineaLista}`;
+    if (product.unidad === 'kg') return `$${price} / kg${lineaLista}`;
+    return `$${price} / unidad${lineaLista}`;
   };
+
+  // Al cambiar la forma de pago, el carrito pasa al precio de efectivo o al de lista.
+  const cambiarFormaPago = (fp: string) => {
+    setFormaPago(fp);
+    setCart((c) => c.map((item) => {
+      if (!item.precios) return item; // líneas de una orden de servicio: precio del presupuesto
+      const ref = precioSegunPago(item.precios, fp);
+      const unit = item.unidad === 'g' ? ref / 1000 : ref;
+      return { ...item, precioUnitario: unit, precioReferencia: ref, subtotal: item.cantidad * unit };
+    }));
+  };
+  const hayPrecioLista = cart.some((i) => i.precios && precioListaDe(i.precios) !== null);
 
   useEffect(() => {
     loadData();
@@ -353,7 +369,8 @@ export default function PosPage() {
           unidad: product.unidad,
           talle: talleFinal,
           precioUnitario: getEffectiveUnitPrice(product),
-          precioReferencia: parseFloat(product.precioVenta),
+          precioReferencia: precioSegunPago(product, formaPago),
+          precios: { precioVenta: product.precioVenta, precioLista: product.precioLista ?? null },
           ivaPorcentaje: parseFloat(product.ivaPorcentaje),
           cantidad: initialQty,
           subtotal: initialQty * getEffectiveUnitPrice(product),
@@ -1052,7 +1069,7 @@ export default function PosPage() {
                   className="form-select"
                   style={{ padding: '0.5rem 0.75rem', fontSize: '0.9rem' }}
                   value={formaPago}
-                  onChange={(e) => setFormaPago(e.target.value)}
+                  onChange={(e) => cambiarFormaPago(e.target.value)}
                   disabled={cajaCerrada.cerrado}
                 >
                   <option value="Efectivo">💵 Efectivo</option>
@@ -1060,6 +1077,11 @@ export default function PosPage() {
                   <option value="Transferencia">📱 Transferencia (Mercado Pago/CBU)</option>
                   <option value="Cuenta Corriente">⚖️ Cuenta Corriente (A cuenta/Fiado)</option>
                 </select>
+                {hayPrecioLista && (
+                  <div style={{ fontSize: '0.76rem', marginTop: 4, color: cobraPrecioLista(formaPago) ? '#b45309' : '#15803d' }}>
+                    {cobraPrecioLista(formaPago) ? `Con ${formaPago.toLowerCase()} se cobra el precio de lista.` : 'En efectivo se cobra el precio de efectivo.'}
+                  </div>
+                )}
               </div>
 
               {/* Invoice Type Select */}

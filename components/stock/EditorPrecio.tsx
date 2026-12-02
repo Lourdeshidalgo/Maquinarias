@@ -54,19 +54,34 @@ export default function EditorPrecio({
   const pctDe = (precio: number, real = costoReal) => (real > 0 ? ((precio - real) / real) * 100 : 0);
   const [precio, setPrecio] = useState(String(redondo(n(p.precioVenta))));
   const [pct, setPct] = useState(() => String(Math.round(pctDe(n(p.precioVenta), n(p.precioCosto) + extras) * 10) / 10));
+  // Precio de lista (tarjeta, transferencia, cuenta corriente): sigue al de efectivo con la misma
+  // proporción, salvo que lo cambies a mano. Vacío = un solo precio.
+  const lista0Venta = n(p.precioLista) > 0 ? n(p.precioLista) : null;
+  const [precioLst, setPrecioLst] = useState(lista0Venta ? String(redondo(lista0Venta)) : '');
+  const [ratio, setRatio] = useState<number | null>(lista0Venta && n(p.precioVenta) > 0 ? lista0Venta / n(p.precioVenta) : null);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
 
+  const setEfectivo = (v: string) => {
+    setPrecio(v);
+    if (ratio) setPrecioLst(String(redondo(n(v) * ratio)));
+  };
+  const cambiarPrecioLista = (v: string) => {
+    setPrecioLst(v);
+    setRatio(n(v) > 0 && n(precio) > 0 ? n(v) / n(precio) : null);
+  };
+  const recargoLista = n(precioLst) > 0 && n(precio) > 0 ? Math.round(((n(precioLst) - n(precio)) / n(precio)) * 1000) / 10 : null;
+
   // Cambió algo del costo: el precio acompaña con la misma ganancia.
   const nuevoCosto = (c: number | null) => {
-    if (c !== null) setPrecio(String(redondo((c + extras) * (1 + n(pct) / 100))));
+    if (c !== null) setEfectivo(String(redondo((c + extras) * (1 + n(pct) / 100))));
   };
   const cambiarLista = (v: string) => { setLista(v); nuevoCosto(costoDe(v, bonif, conIva, costoManual)); };
   const cambiarBonif = (v: string) => { setBonif(v); nuevoCosto(costoDe(lista, v, conIva, costoManual)); };
   const cambiarIva = (v: boolean) => { setConIva(v); nuevoCosto(costoDe(lista, bonif, v, costoManual)); };
   const cambiarCosto = (v: string) => { setCostoManual(v); nuevoCosto(n(v)); };
-  const cambiarPct = (v: string) => { setPct(v); setPrecio(String(redondo(costoReal * (1 + n(v) / 100)))); };
-  const cambiarPrecio = (v: string) => { setPrecio(v); setPct(String(Math.round(pctDe(n(v)) * 10) / 10)); };
+  const cambiarPct = (v: string) => { setPct(v); setEfectivo(String(redondo(costoReal * (1 + n(v) / 100)))); };
+  const cambiarPrecio = (v: string) => { setEfectivo(v); setPct(String(Math.round(pctDe(n(v)) * 10) / 10)); };
 
   const listaCambio = !!lista0 && (n(lista) !== n(lista0.costoLista) || bonif.trim() !== (lista0.bonificaciones ?? '').trim() || conIva !== !!lista0.incluyeIva);
 
@@ -84,22 +99,27 @@ export default function EditorPrecio({
       // La ganancia se guarda en el producto para que el precio la mantenga cuando cambie el costo
       // (lista nueva, dólar). Si queda por debajo del costo o fuera de rango, se guarda solo el precio.
       const guardarPct = moduloCostos && !costoBloqueado && n(pct) >= 0 && n(pct) <= 1000;
-      let d: { precioVenta?: unknown } = {};
+      let d: { precioVenta?: unknown; precioLista?: unknown } = {};
+      const listaFinal = n(precioLst) > 0 ? n(precioLst) : null;
       if (lista0 && !costoBloqueado) {
         // 1) Lista del proveedor y ganancia: el sistema recalcula el costo (con historial).
         const body: Record<string, unknown> = {};
         if (listaCambio) body.lista = { costoLista: n(lista), bonificaciones: bonif.trim(), incluyeIva: conIva };
         if (guardarPct) body.margenPorcentaje = String(n(pct));
         if (Object.keys(body).length) d = await patch(body);
-        // 2) El precio de venta queda el que se ve acá (el sistema redondea distinto).
-        if (Math.abs(n(d.precioVenta ?? p.precioVenta) - n(precio)) > 0.5) d = await patch({ precioVenta: n(precio) });
+        // 2) Los precios quedan los que se ven acá (el sistema redondea distinto).
+        const ahora = Object.keys(d).length ? d : p;
+        const listaAhora = n(ahora.precioLista) > 0 ? n(ahora.precioLista) : null;
+        if (Math.abs(n(ahora.precioVenta) - n(precio)) > 0.5 || (listaAhora === null) !== (listaFinal === null) || Math.abs((listaAhora ?? 0) - (listaFinal ?? 0)) > 0.5) {
+          d = await patch({ precioVenta: n(precio), precioLista: listaFinal });
+        }
       } else {
-        const body: Record<string, unknown> = { precioVenta: n(precio) };
+        const body: Record<string, unknown> = { precioVenta: n(precio), precioLista: listaFinal };
         if (!costoBloqueado && !lista0) body.precioCosto = n(costoManual);
         if (guardarPct) body.margenPorcentaje = String(n(pct));
         d = await patch(body);
       }
-      onGuardado(`Precio de ${p.nombre}: ${pesos(n(d.precioVenta ?? precio))}.`);
+      onGuardado(`Precio de ${p.nombre}: ${pesos(n(d.precioVenta ?? precio))} en efectivo${listaFinal ? ` · ${pesos(listaFinal)} de lista` : ''}.`);
     } catch (e) {
       setError((e as Error).message);
       setGuardando(false);
@@ -125,8 +145,8 @@ export default function EditorPrecio({
               <span style={titulo}>Lista del proveedor</span>
               <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
                 <label style={campo}>
-                  <span className="form-label" style={{ margin: 0 }}>Precio de lista {enDolares ? '(US$)' : '($)'}</span>
-                  <input className="form-input" inputMode="decimal" aria-label="Precio de lista" value={lista} disabled={costoBloqueado} onChange={(e) => cambiarLista(solo(e.target.value))} />
+                  <span className="form-label" style={{ margin: 0 }}>Precio del proveedor {enDolares ? '(US$)' : '($)'}</span>
+                  <input className="form-input" inputMode="decimal" aria-label="Precio del proveedor" value={lista} disabled={costoBloqueado} onChange={(e) => cambiarLista(solo(e.target.value))} />
                 </label>
                 <label style={campo}>
                   <span className="form-label" style={{ margin: 0 }}>Bonificación %</span>
@@ -165,14 +185,26 @@ export default function EditorPrecio({
                 <input className="form-input" inputMode="decimal" aria-label="Ganancia" value={pct} disabled={costoBloqueado} onChange={(e) => cambiarPct(solo(e.target.value, '-'))} />
               </label>
               <label style={campo}>
-                <span className="form-label" style={{ margin: 0 }}>Precio de venta</span>
-                <input className="form-input" inputMode="decimal" aria-label="Precio de venta" value={precio} onChange={(e) => cambiarPrecio(solo(e.target.value))} style={{ fontWeight: 700 }} />
+                <span className="form-label" style={{ margin: 0 }}>Precio en efectivo</span>
+                <input className="form-input" inputMode="decimal" aria-label="Precio en efectivo" value={precio} onChange={(e) => cambiarPrecio(solo(e.target.value))} style={{ fontWeight: 700 }} />
               </label>
+            </div>
+            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end' }}>
+              <label style={{ ...campo, flex: '0 0 calc(33.3% - 0.5rem)' }}>
+                <span className="form-label" style={{ margin: 0 }}>Precio de lista</span>
+                <input className="form-input" inputMode="decimal" aria-label="Precio de lista de venta" value={precioLst} placeholder="Igual que efectivo"
+                  onChange={(e) => cambiarPrecioLista(solo(e.target.value))} style={{ fontWeight: 700 }} />
+              </label>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', paddingBottom: 10, flex: 1 }}>
+                {recargoLista !== null
+                  ? <>{recargoLista >= 0 ? '+' : ''}{recargoLista}% sobre efectivo. Se cobra con tarjeta, transferencia o cuenta corriente.</>
+                  : 'Si lo dejás vacío, se cobra el mismo precio con cualquier forma de pago.'}
+              </span>
             </div>
             <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
               {extras > 0 ? `Costo real con envío y packaging: ${pesos(costoReal)}. ` : ''}
               Ganancia por unidad: <strong style={{ color: n(precio) >= costoReal ? '#15803d' : '#b91c1c' }}>{pesos(n(precio) - costoReal)}</strong>
-              {p.precioCredito ? <> · con tarjeta hoy: {pesos(p.precioCredito)}</> : null}
+
             </p>
           </div>
 

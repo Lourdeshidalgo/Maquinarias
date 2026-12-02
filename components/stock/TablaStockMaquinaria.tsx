@@ -114,13 +114,14 @@ function FilaProducto({ p, a, variante }: { p: Producto; a: Acciones; variante?:
       </td>
       <td style={{ ...celda, textAlign: 'right' }}>
         <button
-          type="button" onClick={() => a.onPrecio(p)} title="Cambiar costo, ganancia y precio"
+          type="button" onClick={() => a.onPrecio(p)} title="Cambiar costo, ganancia y precios (efectivo y lista)"
           aria-label={`Cambiar el precio de ${p.nombre}`}
           style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, textAlign: 'right' }}
         >
           <div style={{ fontWeight: 700, fontSize: '0.95rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {plata(p.precioVenta)} <Pencil size={13} style={{ color: 'var(--primary)' }} />
           </div>
+          {n(p.precioLista) > 0 && <div style={{ fontSize: '0.76rem', fontWeight: 600 }} title="Precio de lista: tarjeta, transferencia o cuenta corriente">lista {plata(p.precioLista)}</div>}
           <div style={{ fontSize: '0.72rem', color: MUTED }}>
             {p.listaUsd ? `US$ ${n(p.listaUsd.costoLista).toLocaleString('es-AR')}` : `costo ${plata(p.precioCosto)}`}
             {pct !== null && ` · ${pct >= 0 ? '+' : ''}${pct}%`}

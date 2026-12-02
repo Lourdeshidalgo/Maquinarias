@@ -6,6 +6,7 @@ import { getTenantId, getUserId } from '@/lib/tenant';
 import { ErrorServicio, lineasParaCobro, marcarEntregadaPorVenta, type LineaCobro } from '@/lib/servicio/ordenes';
 import { bloquearSinModuloMaquinaria, tieneModuloMaquinaria } from '@/lib/modulos';
 import { sumarStock } from '@/lib/stock/movimientos';
+import { precioSegunPago } from '@/lib/precios';
 
 function getBusinessDay(date = new Date()) {
   const day = date.toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
@@ -363,9 +364,11 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      // Efectivo: el precio de venta de siempre. Otra forma de pago: el precio de lista, si el producto lo tiene.
+      const precioProducto = precioSegunPago(prod, formaPago);
       const catalogPrecioUnitario = lineaOrden
         ? lineaOrden.precioUnitario // precio del presupuesto de la orden
-        : prod.unidad === 'g' ? prod.precioVenta.toNumber() / 1000 : prod.precioVenta.toNumber();
+        : prod.unidad === 'g' ? precioProducto / 1000 : precioProducto;
       const grossItemTotal = qty * catalogPrecioUnitario;
 
       const itemDescuentoPct = Math.min(100, Math.max(0, parseFloat(String(item.descuentoPorcentaje ?? 0)) || 0));

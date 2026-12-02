@@ -205,7 +205,8 @@ model Producto {
   precioCosto         Decimal                 @db.Decimal(14, 2)
   costoPackaging      Decimal                 @default(0) @db.Decimal(14, 2) // Costo de packaging/embalaje por unidad
   costoEnvio          Decimal                 @default(0) @db.Decimal(14, 2) // Costo de flete/envío de compra al proveedor por unidad
-  precioVenta         Decimal                 @db.Decimal(14, 2)
+  precioVenta         Decimal                 @db.Decimal(14, 2) // Precio en efectivo (el de siempre)
+  precioLista         Decimal?                @db.Decimal(14, 2) // Precio de lista: tarjeta, transferencia, cuenta corriente. Null = un solo precio
   ivaPorcentaje       Decimal                 @db.Decimal(5, 2)
   stockActual         Decimal                 @db.Decimal(10, 3) // Decimal para gramos
   stockMinimo         Decimal                 @db.Decimal(10, 3)

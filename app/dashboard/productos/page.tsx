@@ -288,7 +288,8 @@ export default function ProductosPage() {
 
   const getPriceLabel = (product: any) => {
     const price = parseFloat(product.precioVenta).toLocaleString('es-AR');
-    return `$${price} / ${getUnitLabel(product.unidad).toLowerCase()}`;
+    const lista = parseFloat(product.precioLista);
+    return `$${price} / ${getUnitLabel(product.unidad).toLowerCase()}${lista > 0 ? ` · lista $${lista.toLocaleString('es-AR')}` : ''}`;
   };
 
   // Barcode scanner: capture HID-style input anywhere and search by code
