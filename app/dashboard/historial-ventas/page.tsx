@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { History, Loader2, Search, Wrench, X } from 'lucide-react';
+import { ArrowLeft, FileText, History, Loader2, Search, Wrench, X } from 'lucide-react';
 import { formatMoney } from '@/lib/format';
 import { haceCuanto } from '@/lib/clientes/historial';
 import { FORMA_SIN_CARGO, type Movimiento } from '@/lib/clientes/movimientos';
@@ -83,7 +83,10 @@ export default function HistorialVentasPage() {
   return (
     <div>
       <div style={{ marginBottom: '1rem' }}>
-        <h2 style={{ fontSize: '1.6rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><History size={24} style={{ color: 'var(--primary)' }} /> Historial de ventas</h2>
+        <Link href="/dashboard/clientes" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <ArrowLeft size={14} /> Clientes
+        </Link>
+        <h2 style={{ fontSize: '1.6rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><History size={24} style={{ color: 'var(--primary)' }} /> ¿A quién le vendimos…?</h2>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
           Qué se vendió, a quién, cuándo y cómo pagó{datos?.conServicio ? ', y si fue por servicio técnico' : ''}. Buscá un producto para ver todas las veces que salió (por ejemplo, para una garantía).
         </p>
@@ -163,16 +166,24 @@ export default function HistorialVentasPage() {
                     </td>
                     <td>
                       {m.cliente?.id ? (
-                        <button type="button" title="Ver solo lo de este cliente" aria-label={`${m.cliente.nombre}: ver solo lo de este cliente`} onClick={() => set('cliente', m.cliente)}
-                          style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', color: 'var(--primary)', textAlign: 'left', font: 'inherit' }}>
-                          {m.cliente.nombre}
-                        </button>
+                        <Link href={`/dashboard/clientes/${m.cliente.id}`} style={{ display: 'block' }}>{m.cliente.nombre}</Link>
                       ) : m.cliente?.nombre}
+                      {m.cliente?.id && (
+                        <button type="button" title="Ver solo lo de este cliente" aria-label={`${m.cliente.nombre}: ver solo lo de este cliente`} onClick={() => set('cliente', m.cliente)}
+                          style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', color: 'var(--text-muted)', fontSize: '0.74rem', textDecoration: 'underline' }}>
+                          ver solo este cliente
+                        </button>
+                      )}
                     </td>
                     <td><span className={`badge ${COLOR_PAGO[m.formaPago] ?? 'badge-info'}`} style={{ fontSize: '0.7rem' }}>{m.formaPago}</span></td>
                     <td style={{ fontSize: '0.8rem' }}>
                       {m.origen === 'devolucion' && <div style={{ color: '#b45309', fontWeight: 600 }}>Devolución</div>}
-                      {m.comprobante && <div style={{ whiteSpace: 'nowrap' }}>{m.comprobante}</div>}
+                      {m.comprobante && m.ventaId && (
+                        <a href={`/dashboard/ventas/${m.ventaId}/print`} target="_blank" rel="noreferrer" title="Ver el comprobante"
+                          style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                          <FileText size={12} /> {m.comprobante}
+                        </a>
+                      )}
                       {m.ordenServicio && (
                         <Link href={`/dashboard/servicio/${m.ordenServicio.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                           <Wrench size={12} /> {m.origen === 'servicio' ? 'Entregado sin cobrar · ' : 'Servicio técnico · '}Orden N° {m.ordenServicio.numero}

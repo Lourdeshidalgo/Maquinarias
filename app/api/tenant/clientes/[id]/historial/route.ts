@@ -20,12 +20,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     if (!cliente) return NextResponse.json({ error: 'Cliente no encontrado.' }, { status: 404 });
     const conServicio = await tieneModuloMaquinaria(empresaId);
 
-    const [ventas, ordenes] = await Promise.all([
+    const [ventas, ordenes, pagos] = await Promise.all([
       prisma.venta.findMany({
         where: { empresaId, clienteId: id, estado: { in: ['COMPLETADO', 'DEMO'] } },
         select: {
           id: true, fecha: true, tipoComprobante: true, puntoVenta: true, numeroComprobante: true, formaPago: true, total: true,
-          items: { select: { productoName: true, cantidad: true } },
+          items: { select: { productoName: true, cantidad: true, precioUnitario: true, subtotal: true } },
           ordenServicio: { select: { id: true, numero: true } },
         },
         orderBy: { fecha: 'desc' },
@@ -42,6 +42,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
             take: MAX,
           })
         : Promise.resolve([]),
+      // Pagos a cuenta corriente (los cargos y devoluciones ya están como compras y devoluciones)
+      prisma.movimientoCuentaCorriente.findMany({
+        where: { empresaId, clienteId: id, tipo: 'HABER', ventaId: null },
+        select: { id: true, fecha: true, concepto: true, importe: true, saldoResultante: true },
+        orderBy: { fecha: 'desc' },
+        take: MAX,
+      }),
     ]);
 
     const entradas: EntradaHistorial[] = [
@@ -53,7 +60,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         formaPago: v.formaPago,
         total: n(v.total),
         // La mano de obra se factura con un producto interno: en el historial se ve con su descripción
-        items: v.items.map((i) => ({ nombre: i.productoName, cantidad: n(i.cantidad) })),
+        items: v.items.map((i) => ({ nombre: i.productoName, cantidad: n(i.cantidad), precioUnitario: n(i.precioUnitario), subtotal: n(i.subtotal) })),
         ordenServicio: v.ordenServicio,
       })),
       ...ordenes.map((o): EntradaHistorial => ({
@@ -67,9 +74,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         total: totalesServicio(o.items.map((i) => ({ tipo: i.tipo, cantidad: n(i.cantidad), precioUnitario: n(i.precioUnitario) }))).total,
         items: o.items.map((i) => ({ nombre: i.descripcion, cantidad: n(i.cantidad) })),
       })),
+      ...pagos.map((p): EntradaHistorial => ({
+        tipo: 'pago', id: p.id, fecha: p.fecha.toISOString(), concepto: p.concepto, total: n(p.importe), saldo: n(p.saldoResultante), items: [],
+      })),
     ];
 
-    return NextResponse.json({ conServicio, historial: armarHistorial(entradas), hayMas: ventas.length === MAX || ordenes.length === MAX });
+    return NextResponse.json({
+      conServicio, historial: armarHistorial(entradas), hayMas: ventas.length === MAX || ordenes.length === MAX || pagos.length === MAX,
+    });
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 500 });
   }

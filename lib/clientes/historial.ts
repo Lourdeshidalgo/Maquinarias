@@ -9,8 +9,17 @@ export type EntradaHistorial =
       comprobante: string;
       formaPago: string;
       total: number;
-      items: { nombre: string; cantidad: number }[];
+      items: { nombre: string; cantidad: number; precioUnitario?: number; subtotal?: number }[];
       ordenServicio: { id: string; numero: number } | null; // compra con la que se cobró una orden
+    }
+  | {
+      tipo: 'pago'; // pago a cuenta corriente (entrega de dinero, sin comprobante de venta)
+      id: string;
+      fecha: string;
+      concepto: string;
+      total: number;
+      saldo: number; // saldo de la cuenta después del pago
+      items: { nombre: string; cantidad: number }[];
     }
   | {
       tipo: 'servicio';
@@ -32,6 +41,7 @@ export function armarHistorial(entradas: EntradaHistorial[]): EntradaHistorial[]
 /** Texto de la entrada para buscar en ella (producto, comprobante, forma de pago, equipo…). */
 export function textoEntrada(e: EntradaHistorial): string {
   const items = e.items.map((i) => i.nombre).join(' ');
+  if (e.tipo === 'pago') return `pago cuenta corriente ${e.concepto}`;
   return e.tipo === 'servicio'
     ? `servicio tecnico orden ${e.numero} ${e.equipo} ${items}`
     : `${e.tipo === 'devolucion' ? 'devolucion' : 'compra'} ${e.comprobante} ${e.formaPago} ${items}${e.ordenServicio ? ` servicio tecnico orden ${e.ordenServicio.numero}` : ''}`;

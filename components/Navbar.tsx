@@ -16,7 +16,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/dashboard/productos': 'Productos y Stock',
   '/dashboard/productos-destacados': 'Productos Destacados',
   '/dashboard/clientes': 'Clientes',
-  '/dashboard/historial-ventas': 'Historial de ventas',
+  '/dashboard/historial-ventas': 'Clientes',
   '/dashboard/proveedores': 'Proveedores',
   '/dashboard/servicio': 'Servicio técnico',
   '/dashboard/repuestos': 'Repuestos',

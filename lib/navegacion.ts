@@ -33,10 +33,7 @@ export const SECCIONES: Seccion[] = [
   },
   {
     nombre: 'Clientes', icono: 'clientes',
-    pestanas: [
-      { nombre: 'Clientes', href: '/dashboard/clientes', soloDueno: true },
-      { nombre: 'Historial de ventas', href: '/dashboard/historial-ventas', soloDueno: true },
-    ],
+    pestanas: [{ nombre: 'Clientes', href: '/dashboard/clientes', soloDueno: true, activoEn: ['/dashboard/historial-ventas'] }],
   },
   { nombre: 'Servicio técnico', icono: 'servicio', pestanas: [{ nombre: 'Órdenes de servicio', href: '/dashboard/servicio', requiereMaquinaria: true }] },
   {

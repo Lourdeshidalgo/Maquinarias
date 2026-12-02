@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import HistorialCliente from '@/components/clientes/HistorialCliente';
 
 type Cliente = {
   id: string; tipoDoc: string; nroDoc: string; razonSocial: string; condicionIva: string; codigo: number | null;
@@ -27,8 +26,6 @@ const aForm = (c: Cliente): Form => ({
 // Alta o edición de la ficha completa de un cliente (clienteId = null → alta).
 export default function FichaCliente({ clienteId, onCerrar, onGuardado }: { clienteId: string | null; onCerrar: () => void; onGuardado: (msg: string) => void }) {
   const [form, setForm] = useState<Form>(VACIO);
-  // Datos de la ficha o historial (qué compró, cuándo, cómo pagó y su servicio técnico)
-  const [pestana, setPestana] = useState<'datos' | 'historial'>('datos');
   const [generico, setGenerico] = useState(false);
   const [cargando, setCargando] = useState(!!clienteId);
   const [guardando, setGuardando] = useState(false);
@@ -82,32 +79,8 @@ export default function FichaCliente({ clienteId, onCerrar, onGuardado }: { clie
           <h3>{clienteId ? `👤 Ficha del cliente${form.codigo ? ` N° ${form.codigo}` : ''}` : '👤 Nuevo cliente'}</h3>
           <button type="button" onClick={onCerrar} className="btn btn-secondary btn-sm" style={{ padding: '0.25rem 0.5rem' }}>✕</button>
         </div>
-        {clienteId && !cargando && (
-          <div role="tablist" style={{ display: 'flex', gap: '0.25rem', padding: '0 1.5rem', borderBottom: '1px solid var(--border-color)' }}>
-            {(['datos', 'historial'] as const).map((t) => (
-              <button
-                key={t} type="button" role="tab" aria-selected={pestana === t} onClick={() => setPestana(t)}
-                style={{
-                  border: 'none', background: 'transparent', cursor: 'pointer', padding: '0.6rem 0.9rem', fontSize: '0.9rem', fontWeight: pestana === t ? 700 : 500,
-                  color: pestana === t ? 'var(--primary)' : 'var(--text-muted)', borderBottom: `2px solid ${pestana === t ? 'var(--primary)' : 'transparent'}`, marginBottom: -1,
-                }}
-              >
-                {t === 'datos' ? 'Datos' : 'Historial de compras y servicio'}
-              </button>
-            ))}
-          </div>
-        )}
         {cargando ? (
           <div className="modal-body" style={{ textAlign: 'center', padding: '2rem' }}><Loader2 className="spin" /></div>
-        ) : clienteId && pestana === 'historial' ? (
-          <>
-            <div className="modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
-              <HistorialCliente clienteId={clienteId} />
-            </div>
-            <div className="modal-footer">
-              <button type="button" onClick={onCerrar} className="btn btn-secondary">Cerrar</button>
-            </div>
-          </>
         ) : (
           <form onSubmit={guardar}>
             <div className="modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
