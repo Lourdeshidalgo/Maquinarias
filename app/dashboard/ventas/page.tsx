@@ -591,6 +591,9 @@ export default function PosPage() {
   };
 
   const totals = calculateCartTotals();
+  // Seña de la orden que se está cobrando: ya entró en la caja, así que se descuenta de lo que paga ahora.
+  const senaACuenta = ordenCobro ? Math.min(ordenCobro.sena, totals.total) : 0;
+  const aCobrarAhora = Math.max(0, totals.total - senaACuenta);
 
   const getCartInputValue = (item: any) => {
     if (item.unidad === 'kg') return Math.round(item.cantidad * 1000);
@@ -688,7 +691,7 @@ export default function PosPage() {
         throw new Error(data.error || 'Error desconocido al facturar.');
       }
 
-      setSuccessResult(data.venta);
+      setSuccessResult({ ...data.venta, senaDescontada: ordenCobro ? Math.min(ordenCobro.sena, Number(data.venta.total)) : 0 });
       if (ordenCobro) {
         // La orden quedó Entregada y vinculada a esta venta
         setOrdenCobro(null);
@@ -934,7 +937,7 @@ export default function PosPage() {
                   {ordenCobro.sena > 0 && (
                     <span style={{ display: 'block', marginTop: 4 }}>
                       Seña ya cobrada: <strong>{formatMoney(ordenCobro.sena)}</strong>{ordenCobro.senaFormaPago ? ` (${ordenCobro.senaFormaPago})` : ''}.
-                      {' '}Se factura el total, pero el cliente paga ahora <strong>{formatMoney(Math.max(0, cart.reduce((a, i) => a + i.subtotal, 0) - ordenCobro.sena))}</strong>.
+                      {' '}Se factura el total y se descuenta de lo que paga ahora (abajo, en el total).
                     </span>
                   )}
                 </span>
@@ -1215,13 +1218,32 @@ export default function PosPage() {
                 )}
               </div>
 
-              {/* Final total */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.25rem 0' }}>
-                <strong style={{ fontSize: '1.2rem' }}>Total General:</strong>
-                <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>
-                  ${totals.total.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
-                </strong>
-              </div>
+              {/* Final total. Cobro de una orden con seña: se factura el total y se cobra la diferencia. */}
+              {senaACuenta > 0 ? (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.95rem', marginTop: '0.25rem' }}>
+                    <span>Total de la factura:</span>
+                    <span style={{ fontWeight: 600 }}>${totals.total.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.95rem', color: '#15803d', fontWeight: 700 }}>
+                    <span>Seña ya cobrada{ordenCobro?.senaFormaPago ? ` (${ordenCobro.senaFormaPago})` : ''}:</span>
+                    <span>-${senaACuenta.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.25rem 0' }}>
+                    <strong style={{ fontSize: '1.2rem' }}>A cobrar ahora:</strong>
+                    <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>
+                      ${aCobrarAhora.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+                    </strong>
+                  </div>
+                </>
+              ) : (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.25rem 0' }}>
+                  <strong style={{ fontSize: '1.2rem' }}>Total General:</strong>
+                  <strong style={{ fontSize: '1.5rem', color: 'var(--primary)' }}>
+                    ${totals.total.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+                  </strong>
+                </div>
+              )}
 
               {faltaIdentificarComprador && (
                 <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'flex-start', padding: '0.6rem 0.75rem', margin: '0.5rem 0', backgroundColor: '#fef3c7', color: '#92400e', borderRadius: 'var(--radius-sm)', fontSize: '0.82rem' }}>
@@ -1271,6 +1293,12 @@ export default function PosPage() {
                 <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.5rem', marginTop: '0.5rem' }}>
                   Total Facturado: <strong style={{ color: 'var(--primary)', fontSize: '1.05rem' }}>${parseFloat(successResult.total).toLocaleString('es-AR')}</strong>
                 </div>
+                {successResult.senaDescontada > 0 && (
+                  <>
+                    <div style={{ color: '#15803d' }}>Seña ya cobrada: <strong>-${Number(successResult.senaDescontada).toLocaleString('es-AR')}</strong></div>
+                    <div>Cobrado ahora: <strong style={{ fontSize: '1.05rem' }}>${Math.max(0, parseFloat(successResult.total) - successResult.senaDescontada).toLocaleString('es-AR')}</strong></div>
+                  </>
+                )}
               </div>
 
               {successResult.cae && (
