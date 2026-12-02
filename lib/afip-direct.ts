@@ -73,13 +73,26 @@ function signTra(tra: string, certPem: string, keyPem: string): string {
   return forge.util.encode64(forge.asn1.toDer(p7.toAsn1()).getBytes());
 }
 
-function postSoap(url: string, body: string, soapAction: string): Promise<string> {
+const SOAP_TIMEOUT_MS = 30000;
+const REINTENTOS_CONEXION = 2;
+
+/** Error de red con AFIP; `enviado` indica si la petición llegó a salir (tras el handshake TLS). */
+export class ErrorConexionAfip extends Error {
+  constructor(message: string, public code: string | undefined, public enviado: boolean) {
+    super(message);
+    this.name = 'ErrorConexionAfip';
+  }
+}
+
+function postSoapUnaVez(url: string, body: string, soapAction: string): Promise<string> {
   return new Promise((resolve, reject) => {
+    let enviado = false;
     const req = https.request(
       url,
       {
         method: 'POST',
         agent: legacyAgent,
+        timeout: SOAP_TIMEOUT_MS,
         headers: {
           'Content-Type': 'text/xml; charset=utf-8',
           'Content-Length': Buffer.byteLength(body),
@@ -92,12 +105,36 @@ function postSoap(url: string, body: string, soapAction: string): Promise<string
           data += chunk;
         });
         res.on('end', () => resolve(data));
+        res.on('error', (e: NodeJS.ErrnoException) => reject(new ErrorConexionAfip(e.message, e.code, true)));
       }
     );
-    req.on('error', reject);
+    req.on('socket', (socket) => {
+      socket.once('secureConnect', () => {
+        enviado = true;
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }));
+    });
+    req.on('error', (e: NodeJS.ErrnoException) => reject(new ErrorConexionAfip(e.message, e.code, enviado)));
     req.write(body);
     req.end();
   });
+}
+
+/**
+ * Envía el SOAP a AFIP. Si la conexión se corta antes de completar el handshake TLS
+ * (la petición nunca llegó a AFIP), reintenta: es seguro incluso para FECAESolicitar.
+ */
+async function postSoap(url: string, body: string, soapAction: string): Promise<string> {
+  for (let intento = 0; ; intento++) {
+    try {
+      return await postSoapUnaVez(url, body, soapAction);
+    } catch (e) {
+      if (!(e instanceof ErrorConexionAfip) || e.enviado || intento >= REINTENTOS_CONEXION) throw e;
+      await new Promise((r) => setTimeout(r, 1000 * (intento + 1)));
+    }
+  }
 }
 
 function xmlUnescape(xml: string): string {
