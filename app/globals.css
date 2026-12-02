@@ -649,9 +649,26 @@ a:hover {
   align-items: center;
 }
 
-.pos-cart-items {
+/* Cuerpo del carrito: se desliza todo junto (productos, forma de pago, opciones) */
+.pos-cart-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Pie con el botón Cobrar: aparte, nunca tapa nada */
+.pos-cart-footer {
+  flex: 0 0 auto;
+  padding: 0.6rem 1rem 0.75rem;
+  background-color: var(--bg-tertiary);
+  border-top: 1px solid var(--border-color);
+}
+
+.pos-cart-items {
+  flex: 1 0 auto;
+  overflow: visible;
   padding: 0.25rem 1rem;
   display: flex;
   flex-direction: column;
@@ -782,10 +799,7 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: 72%;
-  overflow-y: auto;
+  flex: 0 0 auto;
   scrollbar-gutter: stable;
   border-bottom-left-radius: var(--radius-lg);
   border-bottom-right-radius: var(--radius-lg);
@@ -795,10 +809,15 @@ a:hover {
   margin-bottom: 0 !important;
 }
 
+/* Forma de pago y opciones: con su propio scroll, así el botón Cobrar nunca las tapa */
+.pos-cart-summary-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
 .pos-checkout-button {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
+  flex: 0 0 auto;
   width: 100%;
   min-height: 58px;
   display: flex;

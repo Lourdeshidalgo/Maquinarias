@@ -207,9 +207,10 @@ export async function POST(req: NextRequest) {
     const { clienteId, formaPago, tipoComprobante: manualTipoComprobante, datosFacturacion, descuentoTicket, ordenServicioId } = body;
     let items = body.items;
 
-    // Cobro de una orden de servicio técnico: las líneas salen de la orden (no
-    // del carrito), con los precios del presupuesto. Los repuestos ya se
-    // descontaron del stock al aceptar, así que no se vuelven a descontar.
+    // Cobro de una orden de servicio técnico: las líneas de la orden salen de la orden (no
+    // del carrito), con los precios del presupuesto. Los repuestos ya se descontaron del
+    // stock al aceptar, así que no se vuelven a descontar. Lo que se agregó en el POS
+    // (items del body) se suma después como una venta común.
     let lineasOrden: LineaCobro[] | null = null;
     let senaOrden = 0; // Seña ya cobrada: se factura el total, pero el cliente paga la diferencia
     if (ordenServicioId) {
@@ -223,7 +224,8 @@ export async function POST(req: NextRequest) {
         if (e instanceof ErrorServicio) return NextResponse.json({ error: e.message }, { status: 400 });
         throw e;
       }
-      items = lineasOrden.map((l) => ({ productoId: l.productoId, cantidad: String(l.cantidad), descuentoPorcentaje: 0 }));
+      const extras = Array.isArray(body.items) ? body.items : [];
+      items = [...lineasOrden.map((l) => ({ productoId: l.productoId, cantidad: String(l.cantidad), descuentoPorcentaje: 0 })), ...extras];
     }
 
     if (!clienteId || !formaPago || !items || !Array.isArray(items) || items.length === 0) {
@@ -312,7 +314,7 @@ export async function POST(req: NextRequest) {
     const demanda = new Map<string, number>();
     const forzados = new Set<string>();
     for (const [idx, item] of (items as { productoId: string; cantidad: string; forzarStock?: boolean }[]).entries()) {
-      const lineaOrden = lineasOrden ? lineasOrden[idx] : null;
+      const lineaOrden = lineasOrden && idx < lineasOrden.length ? lineasOrden[idx] : null; // después vienen los productos agregados
       if (lineaOrden && !lineaOrden.descontarStock) continue;
       demanda.set(item.productoId, (demanda.get(item.productoId) ?? 0) + (parseFloat(item.cantidad) || 0));
       if (item.forzarStock) forzados.add(item.productoId);
@@ -335,7 +337,7 @@ export async function POST(req: NextRequest) {
     for (const [idx, item] of (items as { productoId: string; cantidad: string; talle?: string; descuentoPorcentaje?: string | number }[]).entries()) {
       const prod = dbProductsMap.get(item.productoId);
       if (!prod) continue;
-      const lineaOrden = lineasOrden ? lineasOrden[idx] : null;
+      const lineaOrden = lineasOrden && idx < lineasOrden.length ? lineasOrden[idx] : null; // después vienen los productos agregados
       const descontarStock = lineaOrden ? lineaOrden.descontarStock : true;
       if (prod.soloCatalogo && !lineaOrden) {
         return NextResponse.json(

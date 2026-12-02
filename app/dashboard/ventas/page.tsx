@@ -223,7 +223,7 @@ export default function PosPage() {
         if (o.venta) throw new Error(`La orden N° ${o.numero} ya fue cobrada.`);
         if (!(ESTADOS_COBRABLES as string[]).includes(estadoActual(o.estado))) throw new Error(`La orden N° ${o.numero} todavía no fue aceptada por el cliente.`);
         setCart(o.items.map((i: { id: string; productoId: string | null; descripcion: string; cantidad: number; precioUnitario: number; ivaPorcentaje: number }) => ({
-          productoId: i.productoId ?? `servicio-${i.id}`, // la mano de obra no es un producto del catálogo
+          productoId: `orden-${i.id}`, // ítem de la orden: no se edita ni se mezcla con lo que se agregue aparte
           nombre: i.descripcion,
           unidad: 'unidad',
           talle: null,
@@ -277,10 +277,15 @@ export default function PosPage() {
     window.history.replaceState(null, '', '/dashboard/ventas');
   };
 
-  // Mientras se cobra una orden, el carrito no se edita (las líneas vienen de la orden).
-  const carritoBloqueadoPorOrden = () => {
+  // Mientras se cobra una orden, sus ítems (y el cliente) no se editan: vienen de la orden.
+  // Sí se pueden agregar otros productos (un repuesto más, un aceite…) a la misma venta.
+  const esDeOrden = (productoId: string) => String(productoId).startsWith('orden-');
+  const carritoBloqueadoPorOrden = (productoId?: string) => {
     if (!ordenCobro) return false;
-    showToast(`Estás cobrando la orden N° ${ordenCobro.numero}: los ítems vienen de la orden. Para cambiarlos, editá la orden.`);
+    if (productoId !== undefined && !esDeOrden(productoId)) return false;
+    showToast(productoId
+      ? `Ese ítem viene de la orden N° ${ordenCobro.numero}: para cambiarlo, editá la orden. Podés agregar otros productos.`
+      : `Estás cobrando la orden N° ${ordenCobro.numero}: el cliente es el de la orden.`);
     return true;
   };
 
@@ -342,7 +347,6 @@ export default function PosPage() {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- también recibe el producto pendiente de talle (sin tipar)
   const addToCart = async (product: any, talle?: string | null, extra: { variantes?: ProductoPOS[] } = {}) => {
-    if (carritoBloqueadoPorOrden()) return;
     if (cajaCerrada.cerrado) {
       showToast('La caja de hoy ya tiene Cierre Z emitido. No se pueden registrar más ventas en esta jornada.');
       return;
@@ -426,7 +430,7 @@ export default function PosPage() {
 
   // Permite cambiar el talle de un ítem ya cargado en el carrito.
   const updateCartTalle = (productoId: string, talleActual: string | null, nuevoTalle: string) => {
-    if (carritoBloqueadoPorOrden()) return;
+    if (carritoBloqueadoPorOrden(productoId)) return;
     setCart(
       cart.map((item) =>
         item.productoId === productoId && (item.talle || null) === talleActual
@@ -437,7 +441,7 @@ export default function PosPage() {
   };
 
   const removeFromCart = (productoId: string, talleActual?: string | null) => {
-    if (carritoBloqueadoPorOrden()) return;
+    if (carritoBloqueadoPorOrden(productoId)) return;
     setCart(cart.filter((item) => !(item.productoId === productoId && (item.talle || null) === (talleActual || null))));
   };
 
@@ -524,7 +528,7 @@ export default function PosPage() {
   }, [scannerEnabled, productos, cart]);
 
   const updateCartQty = (productoId: string, talleActual: string | null, value: string) => {
-    if (carritoBloqueadoPorOrden()) return;
+    if (carritoBloqueadoPorOrden(productoId)) return;
     const item = cart.find((i) => i.productoId === productoId && (i.talle || null) === talleActual);
     const originalProd = productos.find((p) => p.id === productoId);
     const enteredQty = parseFloat(value);
@@ -548,7 +552,7 @@ export default function PosPage() {
   };
 
   const updateCartDescuento = (productoId: string, talleActual: string | null, value: string) => {
-    if (carritoBloqueadoPorOrden()) return;
+    if (carritoBloqueadoPorOrden(productoId)) return;
     let pct = parseFloat(value);
     if (isNaN(pct)) pct = 0;
     pct = Math.min(100, Math.max(0, pct));
@@ -698,7 +702,8 @@ export default function PosPage() {
             direccion: facturacionDireccion,
             email: facturacionEmail,
           } : undefined,
-          items: cart.map((item) => ({
+          // Con una orden: solo lo agregado aparte (las líneas de la orden las arma el servidor)
+          items: (ordenCobro ? cart.filter((item) => !esDeOrden(item.productoId)) : cart).map((item) => ({
             productoId: item.productoId,
             cantidad: item.cantidad,
             talle: item.talle || undefined,
@@ -952,6 +957,7 @@ export default function PosPage() {
 
           {/* RIGHT: BILLING CART */}
           <div className="pos-cart">
+            <div className="pos-cart-body">
             <div className="pos-cart-header">
               <h3 style={{ fontSize: '1.05rem', margin: 0 }}>🛒 Carrito</h3>
               <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -967,14 +973,10 @@ export default function PosPage() {
 
             {ordenCobro && (
               <div style={{ margin: '0.75rem 1rem 0', padding: '0.7rem 0.85rem', background: '#ede9fe', color: '#5b21b6', borderRadius: 'var(--radius-sm)', fontSize: '0.85rem', display: 'flex', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                <span>
-                  🔧 Cobrando la <strong>orden de servicio N° {ordenCobro.numero}</strong>. Los repuestos ya se descontaron del stock al aceptar.
-                  {ordenCobro.sena > 0 && (
-                    <span style={{ display: 'block', marginTop: 4 }}>
-                      Seña ya cobrada: <strong>{formatMoney(ordenCobro.sena)}</strong>{ordenCobro.senaFormaPago ? ` (${ordenCobro.senaFormaPago})` : ''}.
-                      {' '}Se factura el total y se descuenta de lo que paga ahora (abajo, en el total).
-                    </span>
-                  )}
+                <span title="Sus repuestos ya se descontaron del stock al aceptar. Podés agregar otros productos a la misma venta. La seña se descuenta de lo que paga ahora.">
+                  🔧 Cobrando la <strong>orden N° {ordenCobro.numero}</strong>
+                  {ordenCobro.sena > 0 && <> · seña <strong>{formatMoney(ordenCobro.sena)}</strong></>}
+                  <span style={{ display: 'block', fontSize: '0.76rem', opacity: 0.85 }}>Podés sumar otros productos a la venta.</span>
                 </span>
                 <span style={{ display: 'flex', gap: 6 }}>
                   <a href={`/dashboard/servicio/${ordenCobro.id}`} className="btn btn-secondary btn-sm">Ver orden</a>
@@ -1001,11 +1003,16 @@ export default function PosPage() {
                 const valor = Number(getCartInputValue(item)) || 0;
                 const talles: string[] = productos.find((p) => p.id === item.productoId)?.talles || [];
                 const dias = diasCostoDesactualizado(item.productoId);
+                const deOrden = esDeOrden(item.productoId);
                 return (
                   <div key={`${item.productoId}-${item.talle || 'sin-talle'}`} className="pos-cart-item">
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: '0.98rem', lineHeight: 1.25 }}>{item.nombre}</div>
+                      <div style={{ fontWeight: 700, fontSize: '0.98rem', lineHeight: 1.25 }}>
+                        {item.nombre}
+                        {deOrden && <span className="badge badge-info" style={{ fontSize: '0.64rem', marginLeft: 6, verticalAlign: 'middle' }}>🔧 de la orden</span>}
+                      </div>
                       <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 2 }}>{getCartPriceHint(item)}</div>
+                      {!deOrden && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: 4, flexWrap: 'wrap' }}>
                         {(item.talle || talles.length > 0) && (
                           <select
@@ -1030,6 +1037,7 @@ export default function PosPage() {
                           % desc.
                         </label>
                       </div>
+                      )}
                       {dias !== null && (
                         <div style={{ fontSize: '0.72rem', color: '#b45309', display: 'flex', alignItems: 'center', gap: 4, marginTop: 3 }}>
                           <Info size={11} /> Costo sin actualizar hace {dias} días: el precio puede estar atrasado.
@@ -1038,6 +1046,9 @@ export default function PosPage() {
                     </div>
 
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+                      {deOrden ? (
+                        <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>× {item.cantidad}</span>
+                      ) : (
                       <div className="pos-stepper">
                         <button
                           type="button" aria-label={`Uno menos de ${item.nombre}`}
@@ -1056,6 +1067,7 @@ export default function PosPage() {
                           onClick={() => updateCartQty(item.productoId, item.talle || null, String(valor + paso))}
                         >+</button>
                       </div>
+                      )}
                       {getCartInputUnit(item) !== 'unidad' && <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{getCartInputUnit(item)}</span>}
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <div style={{ textAlign: 'right' }}>
@@ -1068,7 +1080,7 @@ export default function PosPage() {
                             </div>
                           )}
                         </div>
-                        <button
+                        {!deOrden && <button
                           type="button" aria-label={`Quitar ${item.nombre}`} title="Quitar del carrito"
                           onClick={() => removeFromCart(item.productoId, item.talle || null)}
                           className="btn btn-secondary btn-sm"
@@ -1076,7 +1088,7 @@ export default function PosPage() {
                           disabled={cajaCerrada.cerrado}
                         >
                           <Trash2 size={16} />
-                        </button>
+                        </button>}
                       </div>
                     </div>
                   </div>
@@ -1093,6 +1105,7 @@ export default function PosPage() {
 
             {/* Cobro: siempre a la vista (no se mueve con la lista) */}
             <div className="pos-cart-summary">
+              <div className="pos-cart-summary-scroll">
               <div className="pos-pago-grid" role="radiogroup" aria-label="Forma de pago">
                 {FORMAS_PAGO_POS.map((f) => (
                   <button
@@ -1279,6 +1292,10 @@ export default function PosPage() {
                 </div>
               )}
 
+              </div>
+            </div>
+            </div>
+            <div className="pos-cart-footer">
               <button
                 onClick={handleCheckout}
                 className="btn btn-primary btn-lg pos-checkout-button"
