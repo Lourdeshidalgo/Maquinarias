@@ -5,6 +5,7 @@ import { ShoppingCart, Search, Trash2, CheckCircle2, AlertOctagon, ScanBarcode, 
 import { playBeepSuccess, playBeepError } from '@/lib/sound';
 import { formatMoney, todayArgentina } from '@/lib/format';
 import SelectorClientePOS, { type ClientePOS } from '@/components/ventas/SelectorClientePOS';
+import ElegirOrdenCobro from '@/components/ventas/ElegirOrdenCobro';
 import { requiereIdentificacion, mensajeIdentificacion } from '@/lib/identificacion';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { anteriorConStock } from '@/lib/stock/variantes';
@@ -211,18 +212,10 @@ export default function PosPage() {
   }, [search]);
 
 
-  // ?orden=ID: cargar una orden de servicio técnico para cobrarla (solo con el módulo
-  // "Maquinaria y repuestos"; sin él se ignora el parámetro y no aparece nada del cobro).
-  useEffect(() => {
-    const ordenId = new URLSearchParams(window.location.search).get('orden');
-    if (!ordenId) return;
-    (async () => {
+  // Cargar una orden de servicio técnico en el carrito para cobrarla (desde la orden con
+  // ?orden=ID o con el botón "Cobrar servicio técnico" del carrito).
+  const cargarOrdenParaCobrar = async (ordenId: string) => {
       try {
-        const sesion = await fetch('/api/auth/session').then((r) => r.json()).catch(() => null);
-        if (!sesion?.user?.empresa?.moduloMaquinaria) {
-          window.history.replaceState(null, '', '/dashboard/ventas');
-          return;
-        }
         const r = await fetch(`/api/tenant/servicio/ordenes/${ordenId}`);
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || 'No se encontró la orden.');
@@ -245,11 +238,36 @@ export default function PosPage() {
           ordenClienteRef.current = o.cliente;
           setClienteSel(o.cliente);
         }
+        window.history.replaceState(null, '', `/dashboard/ventas?orden=${o.id}`);
       } catch (e) {
         setErrorMessage((e as Error).message);
       }
+  };
+
+  // ?orden=ID (solo con el módulo "Maquinaria y repuestos"; sin él se ignora el parámetro).
+  useEffect(() => {
+    const ordenId = new URLSearchParams(window.location.search).get('orden');
+    if (!ordenId) return;
+    (async () => {
+      const sesion = await fetch('/api/auth/session').then((r) => r.json()).catch(() => null);
+      if (!sesion?.user?.empresa?.moduloMaquinaria) {
+        window.history.replaceState(null, '', '/dashboard/ventas');
+        return;
+      }
+      await cargarOrdenParaCobrar(ordenId);
     })();
   }, []);
+
+  // "Cobrar servicio técnico": elegir la orden; si el carrito tenía otra cosa, se pregunta antes.
+  const [eligiendoOrden, setEligiendoOrden] = useState(false);
+  const elegirOrden = async (id: string) => {
+    setEligiendoOrden(false);
+    if (cart.length && !ordenCobro) {
+      const ok = await confirm({ title: 'Cobrar la orden', message: 'El carrito tiene productos: se reemplazan por los de la orden de servicio.', confirmText: 'Reemplazar' });
+      if (!ok) return;
+    }
+    await cargarOrdenParaCobrar(id);
+  };
 
   const cancelarCobroOrden = () => {
     setOrdenCobro(null);
@@ -936,7 +954,15 @@ export default function PosPage() {
           <div className="pos-cart">
             <div className="pos-cart-header">
               <h3 style={{ fontSize: '1.05rem', margin: 0 }}>🛒 Carrito</h3>
-              <span className="badge badge-success">{cart.length} {cart.length === 1 ? 'producto' : 'productos'}</span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {conModulo && !ordenCobro && (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEligiendoOrden(true)} disabled={cajaCerrada.cerrado}
+                    title="Cargar en el carrito una orden de servicio técnico aceptada o terminada">
+                    🔧 Cobrar servicio técnico
+                  </button>
+                )}
+                <span className="badge badge-success">{cart.length} {cart.length === 1 ? 'producto' : 'productos'}</span>
+              </span>
             </div>
 
             {ordenCobro && (
@@ -1271,6 +1297,8 @@ export default function PosPage() {
           </div>
         </div>
       )}
+
+      {eligiendoOrden && <ElegirOrdenCobro onElegir={elegirOrden} onCerrar={() => setEligiendoOrden(false)} />}
 
       {/* CHECKOUT SUCCESS MODAL */}
       {successResult && (

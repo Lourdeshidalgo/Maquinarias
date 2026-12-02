@@ -24,6 +24,13 @@ export async function GET(req: NextRequest) {
     // En curso: pendientes, aceptadas y terminadas que todavía no se entregaron
     const activas: Prisma.OrdenServicioWhereInput = { estado: { notIn: ['ENTREGADO', 'CANCELADO', 'NO_ACEPTADO'] }, entregadoAt: null, ventaId: null };
     if (estado === 'ACTIVAS') Object.assign(where, activas);
+    // Para cobrar desde el Punto de venta: aceptadas o terminadas, sin entregar y con presupuesto
+    if (estado === 'COBRABLES') {
+      Object.assign(where, {
+        estado: { in: [...nombresDe('ACEPTADO'), ...nombresDe('TERMINADO')].filter((e) => e !== 'ENTREGADO') },
+        entregadoAt: null, ventaId: null, items: { some: {} },
+      });
+    }
     if (tecnico === '__SIN__') where.tecnico = null;
     else if (tecnico) where.tecnico = { equals: tecnico, mode: 'insensitive' };
     const esFecha = (f: string | null) => !!f && /^\d{4}-\d{2}-\d{2}$/.test(f);
