@@ -31,7 +31,13 @@ export const SECCIONES: Seccion[] = [
       { nombre: 'Edición rápida de costos', href: '/dashboard/costos/grilla', soloDueno: true, requiereCostos: true },
     ],
   },
-  { nombre: 'Clientes', icono: 'clientes', pestanas: [{ nombre: 'Clientes', href: '/dashboard/clientes', soloDueno: true }] },
+  {
+    nombre: 'Clientes', icono: 'clientes',
+    pestanas: [
+      { nombre: 'Clientes', href: '/dashboard/clientes', soloDueno: true },
+      { nombre: 'Historial de ventas', href: '/dashboard/historial-ventas', soloDueno: true },
+    ],
+  },
   { nombre: 'Servicio técnico', icono: 'servicio', pestanas: [{ nombre: 'Órdenes de servicio', href: '/dashboard/servicio', requiereMaquinaria: true }] },
   {
     nombre: 'Proveedores', icono: 'proveedores',

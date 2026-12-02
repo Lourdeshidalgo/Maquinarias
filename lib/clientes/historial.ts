@@ -21,11 +21,20 @@ export type EntradaHistorial =
       estado: string;
       entregada: boolean;
       total: number;
+      items: { nombre: string; cantidad: number }[]; // repuestos y mano de obra de la orden
     };
 
 /** Junta compras y órdenes en una sola lista, del más nuevo al más viejo. */
 export function armarHistorial(entradas: EntradaHistorial[]): EntradaHistorial[] {
   return [...entradas].sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime());
+}
+
+/** Texto de la entrada para buscar en ella (producto, comprobante, forma de pago, equipo…). */
+export function textoEntrada(e: EntradaHistorial): string {
+  const items = e.items.map((i) => i.nombre).join(' ');
+  return e.tipo === 'servicio'
+    ? `servicio tecnico orden ${e.numero} ${e.equipo} ${items}`
+    : `${e.tipo === 'devolucion' ? 'devolucion' : 'compra'} ${e.comprobante} ${e.formaPago} ${items}${e.ordenServicio ? ` servicio tecnico orden ${e.ordenServicio.numero}` : ''}`;
 }
 
 /** "hoy", "ayer", "hace 5 días", "hace 3 meses", "hace 1 año y 2 meses". */

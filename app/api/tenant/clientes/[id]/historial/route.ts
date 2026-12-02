@@ -36,7 +36,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
             where: { empresaId, clienteId: id },
             select: {
               id: true, numero: true, createdAt: true, estado: true, entregadoAt: true, ventaId: true, equipoTipo: true, equipoMarca: true, equipoModelo: true,
-              items: { select: { tipo: true, cantidad: true, precioUnitario: true } },
+              items: { select: { tipo: true, descripcion: true, cantidad: true, precioUnitario: true }, orderBy: { posicion: 'asc' } },
             },
             orderBy: { createdAt: 'desc' },
             take: MAX,
@@ -65,6 +65,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         estado: o.estado,
         entregada: estaEntregada(o),
         total: totalesServicio(o.items.map((i) => ({ tipo: i.tipo, cantidad: n(i.cantidad), precioUnitario: n(i.precioUnitario) }))).total,
+        items: o.items.map((i) => ({ nombre: i.descripcion, cantidad: n(i.cantidad) })),
       })),
     ];
 
