@@ -12,6 +12,7 @@ import { filtroBusquedaProducto } from '@/lib/productos-busqueda';
 import { armarFilas, gruposPorId, renglonesDePagina } from '@/lib/stock/listado';
 import { asegurarGrupo, codigoLibre, desarmarSiQuedaUna, ErrorGrupo } from '@/lib/stock/grupos';
 import { diferenciaStock, registrarMovimiento, type TipoMovimiento } from '@/lib/stock/movimientos';
+import { unidadValida } from '@/lib/unidades';
 
 const CAMPOS_COSTO = ['precioCosto', 'costoPackaging', 'costoEnvio'] as const;
 type CampoCosto = (typeof CAMPOS_COSTO)[number];
@@ -442,7 +443,7 @@ export async function POST(req: NextRequest) {
           data: {
             nombre,
             categoria: categoria || 'General',
-            unidad,
+            unidad: unidadValida(unidad),
             precioCosto: parseFloat(precioCosto) || 0,
             costoPackaging: parseFloat(costoPackaging) || 0,
             costoEnvio: parseFloat(costoEnvio) || 0,
@@ -492,7 +493,7 @@ export async function POST(req: NextRequest) {
         codigo,
         nombre,
         categoria: categoria || 'General',
-        unidad,
+        unidad: unidadValida(unidad),
         precioCosto: parseFloat(precioCosto) || 0,
         costoPackaging: parseFloat(costoPackaging) || 0,
         costoEnvio: parseFloat(costoEnvio) || 0,
@@ -697,7 +698,7 @@ export async function PATCH(req: NextRequest) {
     if (codigo !== undefined) data.codigo = codigo;
     if (nombre !== undefined) data.nombre = nombre;
     if (categoria !== undefined) data.categoria = categoria || 'General';
-    if (unidad !== undefined) data.unidad = unidad;
+    if (unidad !== undefined) data.unidad = unidadValida(unidad);
     if (precioCosto !== undefined) data.precioCosto = parseFloat(precioCosto) || 0;
     if (costoPackaging !== undefined) data.costoPackaging = parseFloat(costoPackaging) || 0;
     if (costoEnvio !== undefined) data.costoEnvio = parseFloat(costoEnvio) || 0;

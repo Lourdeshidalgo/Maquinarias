@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, History, MapPin, MoreHorizontal, Pencil } from 'lucide-react';
+import { etiquetaUnidad } from '@/lib/unidades';
 
 // Stock del módulo "Maquinaria y repuestos": todo lo que hay y lo que se puede conseguir.
 // Jerarquía: nombre arriba (lo que se busca con la vista), código y datos chicos abajo.
@@ -107,7 +108,7 @@ function FilaProducto({ p, a, variante }: { p: Producto; a: Acciones; variante?:
           <span style={{ fontSize: '0.78rem', fontWeight: 600, color: ROJO }}>Solo en lista</span>
         ) : (
           <>
-            <div style={{ fontWeight: 700, fontSize: '0.95rem', color: rojo ? ROJO : 'var(--text-main)' }}>{cant(p.stockActual)}</div>
+            <div style={{ fontWeight: 700, fontSize: '0.95rem', color: rojo ? ROJO : 'var(--text-main)' }}>{cant(p.stockActual)}{p.unidad && p.unidad !== 'unidad' && <span style={{ fontSize: '0.72rem', fontWeight: 500, color: MUTED }}> {etiquetaUnidad(p.unidad).toLowerCase()}</span>}</div>
             {rojo && <div style={{ fontSize: '0.72rem', color: ROJO }}>Sin stock</div>}
           </>
         )}

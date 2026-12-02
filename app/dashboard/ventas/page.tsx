@@ -11,6 +11,7 @@ import { useConfirm } from '@/components/ConfirmDialog';
 import { anteriorConStock } from '@/lib/stock/variantes';
 import { ESTADOS_COBRABLES, estadoActual } from '@/lib/servicio/estados';
 import { cobraPrecioLista, precioListaDe, precioSegunPago } from '@/lib/precios';
+import { etiquetaUnidad } from '@/lib/unidades';
 
 // Formas de pago del POS, en botones grandes (un toque).
 const FORMAS_PAGO_POS = [
@@ -179,7 +180,7 @@ export default function PosPage() {
     const lineaLista = lista !== null ? ` · lista $${lista.toLocaleString('es-AR')}` : '';
     if (product.unidad === 'g') return `$${price} / kg${lineaLista}`;
     if (product.unidad === 'kg') return `$${price} / kg${lineaLista}`;
-    return `$${price} / unidad${lineaLista}`;
+    return `$${price} / ${etiquetaUnidad(product.unidad).toLowerCase()}${lineaLista}`;
   };
 
   // Al cambiar la forma de pago, el carrito pasa al precio de efectivo o al de lista.
@@ -635,7 +636,7 @@ export default function PosPage() {
 
   const getCartInputUnit = (item: any) => {
     if (item.unidad === 'kg' || item.unidad === 'g') return 'gramos';
-    return item.unidad;
+    return etiquetaUnidad(item.unidad).toLowerCase();
   };
 
   const getCartPriceHint = (item: any) => {
@@ -644,7 +645,7 @@ export default function PosPage() {
       return `${Math.round(grams)} g x $${item.precioReferencia.toLocaleString('es-AR')} / kg`;
     }
 
-    return `${item.cantidad} ${item.unidad} x $${item.precioUnitario.toLocaleString('es-AR')}`;
+    return `${item.cantidad} ${etiquetaUnidad(item.unidad).toLowerCase()} x $${item.precioUnitario.toLocaleString('es-AR')}`;
   };
 
   // ¿Esta venta saldría como factura fiscal a un consumidor final sin identificar
@@ -1068,7 +1069,7 @@ export default function PosPage() {
                         >+</button>
                       </div>
                       )}
-                      {getCartInputUnit(item) !== 'unidad' && <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{getCartInputUnit(item)}</span>}
+                      {item.unidad !== 'unidad' && <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{getCartInputUnit(item)}</span>}
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <div style={{ textAlign: 'right' }}>
                           <div style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--primary)' }}>

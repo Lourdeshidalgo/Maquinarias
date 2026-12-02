@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getTenantId } from '@/lib/tenant';
-import { bloquearSinModuloMaquinaria } from '@/lib/modulos';
 import { TIPOS_MOVIMIENTO, esTipoMovimiento } from '@/lib/stock/movimientos';
 
 const POR_PAGINA = 30;
@@ -9,12 +8,10 @@ const comprobante = (v: { tipoComprobante: string; puntoVenta: number; numeroCom
   `${v.tipoComprobante} ${String(v.puntoVenta).padStart(4, '0')}-${String(v.numeroComprobante).padStart(8, '0')}`;
 
 // GET /api/tenant/productos/:id/movimientos?tipo=&page=
-// Historia del stock del producto, del más nuevo al más viejo (solo con el módulo "Maquinaria y repuestos").
+// Historia del stock del producto, del más nuevo al más viejo (todas las empresas).
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const empresaId = getTenantId(req);
-    const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
-    if (bloqueo) return bloqueo;
     const { id } = await params;
     const q = req.nextUrl.searchParams;
     const page = Math.max(1, parseInt(q.get('page') || '1', 10) || 1);

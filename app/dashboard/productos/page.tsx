@@ -3,7 +3,7 @@
 import CostoUsd, { COSTO_USD_VACIO, listaUsdParaApi, type CostoUsdValor } from '@/components/costos/CostoUsd';
 import { DesgloseProducto } from '@/components/costos/DesgloseCosto';
 import { useState, useEffect, useRef } from 'react';
-import { Plus, ArrowUpDown, AlertCircle, Trash2, Pencil, ScanBarcode, Loader2, Image as ImageIcon, Truck, History } from 'lucide-react';
+import { Plus, ArrowUpDown, AlertCircle, Trash2, Pencil, ScanBarcode, Loader2, Image as ImageIcon, Truck, History, ListOrdered } from 'lucide-react';
 import { playBeepSuccess, playBeepError } from '@/lib/sound';
 import { useToast } from '@/components/Toast';
 
@@ -15,6 +15,7 @@ import PanelMovimientos from '@/components/stock/PanelMovimientos';
 import AgruparCon from '@/components/stock/AgruparCon';
 import EditorPrecio from '@/components/stock/EditorPrecio';
 import { TIPOS_VARIANTE_SUGERIDOS } from '@/lib/stock/variantes';
+import { UNIDADES_VENTA, etiquetaUnidad } from '@/lib/unidades';
 
 // Productos por página en el listado de Stock.
 const PAGE_SIZE = 25;
@@ -227,17 +228,8 @@ export default function ProductosPage() {
     setList(list.filter((c) => c !== code));
   };
 
-  const UNIT_LABELS: Record<string, string> = {
-    unidad: 'Unidad',
-    kg: 'Kilogramo',
-    g: 'Gramo',
-    par: 'Par',
-    docena: 'Docena',
-    pack: 'Pack',
-    caja: 'Caja',
-  };
 
-  const getUnitLabel = (u: string) => UNIT_LABELS[u] || u;
+  const getUnitLabel = (u: string) => etiquetaUnidad(u);
 
   // Resumen de rentabilidad en vivo (costo y ganancia real por unidad).
   // El costo del producto ya incluye compra + packaging + envío (cargado desde Egresos).
@@ -577,7 +569,7 @@ export default function ProductosPage() {
           codigosAlternativos: editForm.codigosAlternativos || [],
           nombre: editForm.nombre,
           categoria: editForm.categoria,
-          unidad: 'unidad', // solo se vende por unidad
+          unidad: editForm.unidad || 'unidad',
           proveedorId: editForm.proveedorId || undefined,
           // En dólares, el costo y el precio los calcula el servidor con el dólar del proveedor.
           ...(costoUsdEdit.modo === 'USD' && editForm.proveedorId
@@ -843,6 +835,15 @@ export default function ProductosPage() {
                         >
                           <ArrowUpDown size={14} />
                         </button>
+                        <button
+                          onClick={() => setMovimientosDe(prod.id)}
+                          className="btn btn-secondary btn-sm"
+                          title="Movimientos de stock: ventas, devoluciones, ingresos y correcciones"
+                          aria-label={`Movimientos de ${prod.nombre}`}
+                          style={{ padding: '0.3rem 0.5rem', height: 'auto' }}
+                        >
+                          <ListOrdered size={14} />
+                        </button>
                         {moduloCostos && !costoBloqueado && (
                           <button
                             onClick={() => setHistorialDe(prod.id)}
@@ -947,7 +948,12 @@ export default function ProductosPage() {
                     <label className="form-label">Código Único (Barcode / Interno)</label>
                     <input type="text" className="form-input" placeholder="Ej: 77912345" value={codigo} onChange={(e) => setCodigo(e.target.value)} required />
                   </div>
-                  {/* Este comercio vende solo por unidad: no se elige unidad de venta */}
+                  <div className="form-group">
+                    <label className="form-label">Unidad de venta</label>
+                    <select className="form-select" aria-label="Unidad de venta" value={unidad} onChange={(e) => setUnidad(e.target.value)}>
+                      {UNIDADES_VENTA.map((u) => <option key={u.valor} value={u.valor}>{u.opcion}</option>)}
+                    </select>
+                  </div>
                   <div className="form-group">
                     <label className="form-label">Proveedor (opcional)</label>
                     <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -1273,6 +1279,12 @@ export default function ProductosPage() {
                   <div className="form-group">
                     <label className="form-label">Categoría</label>
                     <input type="text" className="form-input" value={editForm.categoria} onChange={(e) => setEditForm({ ...editForm, categoria: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Unidad de venta</label>
+                    <select className="form-select" aria-label="Unidad de venta" value={editForm.unidad || 'unidad'} onChange={(e) => setEditForm({ ...editForm, unidad: e.target.value })}>
+                      {UNIDADES_VENTA.map((u) => <option key={u.valor} value={u.valor}>{u.opcion}</option>)}
+                    </select>
                   </div>
                   <div className="form-group">
                     <label className="form-label">Alícuota IVA (%)</label>
