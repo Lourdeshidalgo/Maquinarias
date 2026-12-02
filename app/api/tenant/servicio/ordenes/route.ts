@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { getUserId } from '@/lib/tenant';
 import { rutaServicio } from '@/lib/servicio/api';
 import { crearOrden } from '@/lib/servicio/ordenes';
-import { ESTADOS_SERVICIO, totalesServicio } from '@/lib/servicio/estados';
+import { ESTADOS_SERVICIO, estaEntregada, estadoActual, nombresDe, totalesServicio, type EstadoServicio } from '@/lib/servicio/estados';
 
 // GET /api/tenant/servicio/ordenes?estado=COTIZADO&search=&tecnico=&desde=AAAA-MM-DD&hasta=AAAA-MM-DD&page=1
 // Con exportar=1 devuelve todas las que coinciden (hasta 10.000), sin paginar, para bajar a Excel.
@@ -21,7 +21,16 @@ export async function GET(req: NextRequest) {
     const hasta = sp.get('hasta');
 
     const where: Prisma.OrdenServicioWhereInput = { empresaId };
-    if (estado === 'ACTIVAS') where.estado = { notIn: ['ENTREGADO', 'CANCELADO', 'NO_ACEPTADO'] };
+    // En curso: pendientes, aceptadas y terminadas que todavía no se entregaron
+    const activas: Prisma.OrdenServicioWhereInput = { estado: { notIn: ['ENTREGADO', 'CANCELADO', 'NO_ACEPTADO'] }, entregadoAt: null, ventaId: null };
+    if (estado === 'ACTIVAS') Object.assign(where, activas);
+    // Para cobrar desde el Punto de venta: aceptadas o terminadas, sin entregar y con presupuesto
+    if (estado === 'COBRABLES') {
+      Object.assign(where, {
+        estado: { in: [...nombresDe('ACEPTADO'), ...nombresDe('TERMINADO')].filter((e) => e !== 'ENTREGADO') },
+        entregadoAt: null, ventaId: null, items: { some: {} },
+      });
+    }
     if (tecnico === '__SIN__') where.tecnico = null;
     else if (tecnico) where.tecnico = { equals: tecnico, mode: 'insensitive' };
     const esFecha = (f: string | null) => !!f && /^\d{4}-\d{2}-\d{2}$/.test(f);
@@ -31,7 +40,7 @@ export async function GET(req: NextRequest) {
         ...(esFecha(hasta) ? { lte: new Date(`${hasta}T23:59:59.999-03:00`) } : {}),
       };
     }
-    else if (estado && ESTADOS_SERVICIO.some((e) => e.estado === estado)) where.estado = estado;
+    else if (estado && ESTADOS_SERVICIO.some((e) => e.estado === estado)) where.estado = { in: nombresDe(estado as EstadoServicio) };
     if (search) {
       const n = parseInt(search.replace(/\D/g, ''), 10);
       where.OR = [
@@ -46,7 +55,7 @@ export async function GET(req: NextRequest) {
       ];
     }
 
-    const [total, ordenes, porEstado] = await Promise.all([
+    const [total, ordenes, porEstado, enCurso] = await Promise.all([
       prisma.ordenServicio.count({ where }),
       prisma.ordenServicio.findMany({
         where,
@@ -56,15 +65,19 @@ export async function GET(req: NextRequest) {
         take: pageSize,
       }),
       prisma.ordenServicio.groupBy({ by: ['estado'], where: { empresaId }, _count: { _all: true } }),
+      prisma.ordenServicio.count({ where: { empresaId, ...activas } }),
     ]);
+    // Contadores con los nombres de ahora (suma los estados de antes, si quedó alguno)
+    const contadores: Record<string, number> = { ACTIVAS: enCurso };
+    for (const p of porEstado) contadores[estadoActual(p.estado)] = (contadores[estadoActual(p.estado)] ?? 0) + p._count._all;
 
     return NextResponse.json({
       total,
       page,
       totalPages: Math.max(1, Math.ceil(total / pageSize)),
-      contadores: Object.fromEntries(porEstado.map((p) => [p.estado, p._count._all])),
+      contadores,
       ordenes: ordenes.map((o) => ({
-        id: o.id, numero: o.numero, estado: o.estado, clienteNombre: o.clienteNombre, clienteTelefono: o.clienteTelefono,
+        id: o.id, numero: o.numero, estado: estadoActual(o.estado), entregada: estaEntregada(o), clienteNombre: o.clienteNombre, clienteTelefono: o.clienteTelefono,
         equipo: [o.equipoTipo, o.equipoMarca, o.equipoModelo].filter(Boolean).join(' '), equipoSerie: o.equipoSerie,
         tecnico: o.tecnico, fallaReportada: o.fallaReportada, modalidad: o.modalidad, senaMonto: o.senaMonto.toNumber(),
         tipoOrden: o.tipoOrden, ordenExterna: o.ordenExterna, diagnostico: o.diagnostico, equipoTipo: o.equipoTipo, equipoMarca: o.equipoMarca, equipoModelo: o.equipoModelo, createdAt: o.createdAt, updatedAt: o.updatedAt, fechaPrometida: o.fechaPrometida,
@@ -74,7 +87,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-// POST /api/tenant/servicio/ordenes → nueva orden (estado Recibido)
+// POST /api/tenant/servicio/ordenes → nueva orden (estado Pendiente)
 export async function POST(req: NextRequest) {
   return rutaServicio(req, async (empresaId) => {
     const orden = await crearOrden(empresaId, getUserId(req), await req.json());

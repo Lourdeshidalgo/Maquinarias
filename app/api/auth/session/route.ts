@@ -45,6 +45,7 @@ export async function GET(req: NextRequest) {
                   estado: dbUser.empresa.estado,
                   mensajeAviso: dbUser.empresa.mensajeAviso,
                   moduloCostos: dbUser.empresa.moduloCostos,
+                  moduloMaquinaria: dbUser.empresa.moduloMaquinaria,
                   // Solo lo que necesita el POS para avisar costos desactualizados
                   costos: dbUser.empresa.moduloCostos
                     ? { umbralRojo: dbUser.empresa.configuracionCostos?.umbralRojo ?? 30 }

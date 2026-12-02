@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Activity, Loader2, FileUp, Scale } from 'lucide-react';
-import { useModuloCostos, ModuloCostosInactivo } from '@/components/costos/useModuloCostos';
+import { useModulo, ModuloInactivo } from '@/components/modulos/useModulo';
 import { COLOR_SEMAFORO } from '@/components/costos/Semaforo';
 
 type Resumen = { productos: number; verde: number; amarillo: number; rojo: number };
@@ -28,7 +28,7 @@ function Barra({ r }: { r: Resumen }) {
 }
 
 export default function EstadoCostosPage() {
-  const modulo = useModuloCostos();
+  const modulo = useModulo('costos');
   const [datos, setDatos] = useState<Datos | null>(null);
 
   const cargar = useCallback(async () => {
@@ -43,7 +43,7 @@ export default function EstadoCostosPage() {
   }, [modulo.activo, cargar]);
 
   if (modulo.cargando) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
-  if (!modulo.activo || !modulo.esDueno) return <ModuloCostosInactivo />;
+  if (!modulo.activo || !modulo.esDueno) return <ModuloInactivo modulo="costos" />;
   if (!datos) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
 
   const { general, umbrales } = datos;

@@ -4,16 +4,17 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { FileUp, History, Loader2, Scale } from 'lucide-react';
-import { useModuloCostos, ModuloCostosInactivo } from '@/components/costos/useModuloCostos';
+import { useModulo, ModuloInactivo } from '@/components/modulos/useModulo';
 import Carga from './Carga';
 import VistaPrevia from './VistaPrevia';
 
 function Contenido() {
   const id = useSearchParams().get('id');
-  const modulo = useModuloCostos();
+  const modulo = useModulo('costos');
+  const maquinaria = useModulo('maquinaria'); // Catálogo y Repuestos: cambia dónde entran los productos nuevos
 
-  if (modulo.cargando) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
-  if (!modulo.activo || !modulo.esDueno) return <ModuloCostosInactivo />;
+  if (modulo.cargando || maquinaria.cargando) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
+  if (!modulo.activo || !modulo.esDueno) return <ModuloInactivo modulo="costos" />;
 
   return (
     <div>
@@ -38,7 +39,11 @@ function Contenido() {
           </Link>
         </div>
       </div>
-      {id ? <VistaPrevia id={id} /> : <Carga empresaId={modulo.empresaId} />}
+      {id ? (
+        <VistaPrevia id={id} conCatalogo={maquinaria.activo} />
+      ) : (
+        <Carga empresaId={modulo.empresaId} conCatalogo={maquinaria.activo} />
+      )}
     </div>
   );
 }

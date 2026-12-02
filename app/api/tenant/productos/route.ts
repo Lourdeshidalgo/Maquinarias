@@ -2,13 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getTenantId, getUserId } from '@/lib/tenant';
 import type { Prisma } from '@prisma/client';
-import { tieneModuloCostos } from '@/lib/modulos';
+import { bloquearSinModuloMaquinaria, tieneModuloCostos } from '@/lib/modulos';
 import { obtenerConfigCostos, registrarCambioCostoManual, sincronizarProveedorPreferido } from '@/lib/costos-db';
 import { datosListaManual, precioCredito, type DatosListaManual } from '@/lib/costos';
-import { fijarListaUsdProducto } from '@/lib/costos-dolar';
+import { fijarListaProducto, fijarListaUsdProducto } from '@/lib/costos-dolar';
 import { cargarCotizaciones } from '@/lib/costos-db';
 import { cotizacionPara } from '@/lib/costos';
 import { filtroBusquedaProducto } from '@/lib/productos-busqueda';
+import { armarFilas, gruposPorId, renglonesDePagina } from '@/lib/stock/listado';
+import { asegurarGrupo, codigoLibre, desarmarSiQuedaUna, ErrorGrupo } from '@/lib/stock/grupos';
+import { diferenciaStock, registrarMovimiento, type TipoMovimiento } from '@/lib/stock/movimientos';
+import { unidadValida } from '@/lib/unidades';
 
 const CAMPOS_COSTO = ['precioCosto', 'costoPackaging', 'costoEnvio'] as const;
 type CampoCosto = (typeof CAMPOS_COSTO)[number];
@@ -86,6 +90,17 @@ async function validarListaUsd(
   return { costoLista: d.costoLista, incluyeIva: d.incluyeIva, bonificaciones: d.bonificaciones };
 }
 
+/** Precio de lista del proveedor cargado desde el lápiz de Stock (`lista`), en su moneda. Solo el dueño, con el módulo. */
+async function validarLista(req: NextRequest, empresaId: string, lista: unknown): Promise<DatosListaManual | null | NextResponse> {
+  if (lista === undefined || lista === null) return null;
+  if (req.headers.get('x-user-rol') === 'EMPLOYEE' || !(await tieneModuloCostos(empresaId))) {
+    return NextResponse.json({ error: MSG_COSTO_BLOQUEADO }, { status: 403 });
+  }
+  const d = datosListaManual(lista as { costoLista: unknown });
+  if (!d.ok) return NextResponse.json({ error: d.error.replace('un precio en dólares', 'un precio de lista') }, { status: 400 });
+  return { costoLista: d.costoLista, incluyeIva: d.incluyeIva, bonificaciones: d.bonificaciones };
+}
+
 const MSG_COSTO_BLOQUEADO = 'Solo el administrador del comercio puede modificar el costo de los productos.';
 
 // Con el módulo de costos activo, el costo lo mantiene el dueño (listas de
@@ -137,45 +152,70 @@ export async function GET(req: NextRequest) {
     const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get('pageSize') || '25', 10) || 25));
     const search = (searchParams.get('search') || '').trim();
 
+    // Stock del módulo "Maquinaria y repuestos": todo (también lo de catálogo) y variantes agrupadas.
+    if (searchParams.get('vista') === 'maquinaria') {
+      const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+      if (bloqueo) return bloqueo;
+      return NextResponse.json(await listarStockMaquinaria(empresaId, { page, pageSize, search, tengo: searchParams.get('tengo') === '1' }));
+    }
+
     const where: any = { empresaId, activo: true, soloCatalogo: false };
     // Repuestos: también los que están solo en el catálogo (vienen de una lista marcada como repuestos).
     if (searchParams.get('repuestos') === '1') {
+      const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+      if (bloqueo) return bloqueo;
       where.esRepuesto = true;
       delete where.soloCatalogo;
     }
     if (search) where.AND = filtroBusquedaProducto(search);
 
-    const [total, productos, empresa] = await Promise.all([
+    const [total, productos] = await Promise.all([
       prisma.producto.count({ where }),
       prisma.producto.findMany({
         where,
-        include: {
-          codigos: {
-            select: { id: true, codigo: true },
-          },
-          proveedor: {
-            select: { id: true, nombre: true },
-          },
-          proveedorProductos: {
-            where: { preferido: true },
-            select: { moneda: true, costoLista: true, incluyeIva: true, bonificaciones: true, precioContadoLista: true, precioTarjetaLista: true },
-            take: 1,
-          },
-        },
+        include: INCLUDE_LISTADO,
         orderBy: { nombre: 'asc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      prisma.empresa.findUnique({ where: { id: empresaId }, select: { moduloCostos: true } }),
     ]);
 
+    return NextResponse.json({
+      items: await conDatosDeCostos(empresaId, productos),
+      total,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+}
+
+const INCLUDE_LISTADO = {
+  codigos: { select: { id: true, codigo: true } },
+  proveedor: { select: { id: true, nombre: true, bonificacionesBase: true } },
+  proveedorProductos: {
+    where: { preferido: true },
+    select: { moneda: true, costoLista: true, incluyeIva: true, bonificaciones: true, precioContadoLista: true, precioTarjetaLista: true },
+    take: 1,
+  },
+} satisfies Prisma.ProductoInclude;
+type ProductoListado = Prisma.ProductoGetPayload<{ include: typeof INCLUDE_LISTADO }>;
+
+/** Con el módulo de costos: precio con tarjeta, costo en dólares y lista del proveedor preferido. */
+async function conDatosDeCostos(empresaId: string, productos: ProductoListado[]) {
+    const empresa = await prisma.empresa.findUnique({ where: { id: empresaId }, select: { moduloCostos: true } });
     // Con el módulo de costos: precio con tarjeta de crédito (venta + recargo configurado).
     const config = empresa?.moduloCostos ? await obtenerConfigCostos(empresaId) : null;
+    const cotizaciones = config ? await cargarCotizaciones(empresaId) : null;
     const items = config
       ? productos.map(({ proveedorProductos, ...p }) => {
           const pp = proveedorProductos[0];
           return {
             ...p,
+            // Dólar del proveedor (o el general) con el que se calcula el costo de lo que está en dólares
+            dolar: pp?.moneda === 'USD' && cotizaciones ? cotizacionPara(cotizaciones, p.proveedorId) : null,
             precioCredito: precioCredito(p.precioVenta.toNumber(), config.recargoCredito.toNumber(), config.redondeo),
             // Costo en dólares (vínculo con el proveedor preferido en USD), para editarlo desde Stock.
             listaUsd: pp?.moneda === 'USD'
@@ -185,6 +225,9 @@ export async function GET(req: NextRequest) {
             lista: pp
               ? {
                   costoLista: pp.costoLista.toNumber(), moneda: pp.moneda,
+                  // Para el lápiz del precio: costo = lista − bonificación (± IVA) (× dólar)
+                  bonificaciones: pp.bonificaciones, bonificacionesBase: p.proveedor?.bonificacionesBase ?? '',
+                  incluyeIva: pp.incluyeIva, ivaEnCosto: config.ivaEnCosto,
                   precioContado: pp.precioContadoLista ? pp.precioContadoLista.toNumber() : null,
                   precioTarjeta: pp.precioTarjetaLista ? pp.precioTarjetaLista.toNumber() : null,
                 }
@@ -196,17 +239,32 @@ export async function GET(req: NextRequest) {
           delete resto.proveedorProductos;
           return resto;
         });
+    return items;
+}
 
-    return NextResponse.json({
-      items,
-      total,
-      page,
-      pageSize,
-      totalPages: Math.max(1, Math.ceil(total / pageSize)),
-    });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
-  }
+/**
+ * Stock con el módulo "Maquinaria y repuestos": todos los productos activos (los de Stock y los
+ * solo de catálogo), con cada variante bajo su repuesto madre (ver lib/stock/listado.ts).
+ */
+async function listarStockMaquinaria(empresaId: string, o: { page: number; pageSize: number; search: string; tengo: boolean }) {
+  const where: Prisma.ProductoWhereInput = { empresaId, activo: true };
+  if (o.tengo) Object.assign(where, { soloCatalogo: false, stockActual: { gt: 0 } });
+  if (o.search) where.AND = filtroBusquedaProducto(o.search, { despiece: true });
+
+  const r = await renglonesDePagina(prisma, where, o.page, o.pageSize);
+  const [productos, grupos] = await Promise.all([
+    prisma.producto.findMany({
+      where: { empresaId, activo: true, OR: [{ id: { in: r.idsSueltos } }, { grupoId: { in: r.idsGrupo } }] },
+      include: INCLUDE_LISTADO,
+      orderBy: { nombre: 'asc' },
+    }),
+    gruposPorId(prisma, empresaId, r.idsGrupo),
+  ]);
+  const items = (await conDatosDeCostos(empresaId, productos)) as (Record<string, unknown> & {
+    id: string; grupoId: string | null; stockActual: Prisma.Decimal; soloCatalogo: boolean; precioVenta: Prisma.Decimal; varianteTipo: string | null;
+  })[];
+  const filas = armarFilas(r.pagina, items, grupos, { soloDisponibles: o.tengo });
+  return { filas, items, total: r.total, page: o.page, pageSize: o.pageSize, totalPages: r.totalPages };
 }
 
 // Datos propios de un repuesto (catálogo de Repuestos). Solo incluye los campos que vinieron.
@@ -221,7 +279,15 @@ function datosRepuesto(body: Record<string, unknown>) {
   if (body.marca !== undefined) d.marca = t(body.marca, 100);
   if (body.compatibles !== undefined) d.compatibles = t(body.compatibles, 2000);
   if (body.ubicacion !== undefined) d.ubicacion = t(body.ubicacion, 100);
+  if (body.varianteTipo !== undefined) d.varianteTipo = t(body.varianteTipo, 50);
   return d;
+}
+
+// Los datos de repuesto (N° de parte, marca, compatibles, ubicación, "es repuesto", tipo de
+// variante) y las variantes: solo con el módulo "Maquinaria y repuestos".
+async function bloquearRepuestoSinModulo(empresaId: string, body: Record<string, unknown>) {
+  if (Object.keys(datosRepuesto(body)).length === 0 && !body.varianteDe) return null;
+  return bloquearSinModuloMaquinaria(empresaId);
 }
 
 // Normaliza la lista de códigos alternativos venida del cliente (array o string
@@ -307,6 +373,12 @@ export async function POST(req: NextRequest) {
   try {
     const empresaId = getTenantId(req);
     const body = await req.json();
+    const bloqueoRepuesto = await bloquearRepuestoSinModulo(empresaId, body);
+    if (bloqueoRepuesto) return bloqueoRepuesto;
+    // "Agregar variante": el producto nuevo entra al grupo del producto base (se crea si no tenía).
+    // Si el código ya existe, se usa uno libre con sufijo (-2, -3…), igual que la importación.
+    const varianteDe = body.varianteDe ? String(body.varianteDe) : null;
+    if (varianteDe && body.codigo) body.codigo = await codigoLibre(prisma, empresaId, String(body.codigo));
     const {
       codigo,
       nombre,
@@ -371,7 +443,7 @@ export async function POST(req: NextRequest) {
           data: {
             nombre,
             categoria: categoria || 'General',
-            unidad,
+            unidad: unidadValida(unidad),
             precioCosto: parseFloat(precioCosto) || 0,
             costoPackaging: parseFloat(costoPackaging) || 0,
             costoEnvio: parseFloat(costoEnvio) || 0,
@@ -389,6 +461,12 @@ export async function POST(req: NextRequest) {
         if (altCodes.length) {
           await replaceAltCodes(updated.id, altCodes);
         }
+        await registrarMovimiento(
+          tx,
+          { empresaId, productoId: updated.id, tipo: 'ALTA', usuarioId: getUserId(req), detalle: 'Producto dado de alta otra vez' },
+          diferenciaStock(existing.stockActual, updated.stockActual),
+          updated.stockActual.toNumber()
+        );
         await efectosModuloCostos(tx, req, empresaId, existing, updated);
         return updated;
       });
@@ -406,14 +484,16 @@ export async function POST(req: NextRequest) {
     }
 
     const producto = await prisma.$transaction(async (tx) => {
+      const grupoId = varianteDe ? await asegurarGrupo(tx, empresaId, varianteDe) : null;
       const creado = await tx.producto.create({
       data: {
         empresaId,
+        grupoId,
         proveedorId: proveedorId || null,
         codigo,
         nombre,
         categoria: categoria || 'General',
-        unidad,
+        unidad: unidadValida(unidad),
         precioCosto: parseFloat(precioCosto) || 0,
         costoPackaging: parseFloat(costoPackaging) || 0,
         costoEnvio: parseFloat(costoEnvio) || 0,
@@ -427,6 +507,10 @@ export async function POST(req: NextRequest) {
         codigos: altCodes.length ? { create: altCodes.map((codigo) => ({ codigo })) } : undefined,
       },
       });
+      await registrarMovimiento(
+        tx, { empresaId, productoId: creado.id, tipo: 'ALTA', usuarioId: getUserId(req) },
+        creado.stockActual.toNumber(), creado.stockActual.toNumber()
+      );
       await efectosModuloCostos(tx, req, empresaId, null, creado);
       return creado;
     });
@@ -443,6 +527,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(producto);
   } catch (error: any) {
+    if (error instanceof ErrorGrupo) return NextResponse.json({ error: error.message }, { status: 400 });
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
@@ -475,6 +560,7 @@ export async function PUT(req: NextRequest) {
     if (precioCosto !== undefined) updateData.precioCosto = parseFloat(precioCosto) || 0;
 
     // Handle stock adjustments
+    const TIPO_AJUSTE: Record<string, TipoMovimiento> = { compra: 'INGRESO', merma: 'EGRESO', ajuste: 'AJUSTE' };
     if (tipoAjuste && cantidad !== undefined) {
       const qty = parseFloat(cantidad) || 0;
       const currentStock = prod.stockActual.toNumber();
@@ -486,6 +572,8 @@ export async function PUT(req: NextRequest) {
       } else if (tipoAjuste === 'ajuste') {
         updateData.stockActual = qty;
       }
+      // Un producto solo de catálogo al que se le carga stock pasa a Stock (módulo de maquinaria).
+      if (prod.soloCatalogo && updateData.stockActual !== undefined) updateData.soloCatalogo = false;
     }
 
     marcarFechaCosto(updateData, prod.precioCosto.toNumber());
@@ -500,6 +588,18 @@ export async function PUT(req: NextRequest) {
           },
         },
       });
+      if (updateData.stockActual !== undefined && TIPO_AJUSTE[tipoAjuste]) {
+        await registrarMovimiento(
+          tx,
+          {
+            empresaId, productoId: id, usuarioId: getUserId(req),
+            tipo: prod.soloCatalogo ? 'PASO_A_STOCK' : TIPO_AJUSTE[tipoAjuste],
+            detalle: typeof body.motivo === 'string' ? body.motivo : null,
+          },
+          diferenciaStock(prod.stockActual, actualizado.stockActual),
+          actualizado.stockActual.toNumber()
+        );
+      }
       await efectosModuloCostos(tx, req, empresaId, prod, actualizado);
       return actualizado;
     });
@@ -515,6 +615,8 @@ export async function PATCH(req: NextRequest) {
   try {
     const empresaId = getTenantId(req);
     const body = await req.json();
+    const bloqueoRepuesto = await bloquearRepuestoSinModulo(empresaId, body);
+    if (bloqueoRepuesto) return bloqueoRepuesto;
     const {
       id,
       codigo,
@@ -554,6 +656,8 @@ export async function PATCH(req: NextRequest) {
     const proveedorFinal = proveedorId !== undefined ? proveedorId || null : prod.proveedorId;
     const listaUsdNueva = await validarListaUsd(req, empresaId, body.listaUsd, proveedorFinal);
     if (listaUsdNueva instanceof NextResponse) return listaUsdNueva;
+    const listaNueva = await validarLista(req, empresaId, body.lista);
+    if (listaNueva instanceof NextResponse) return listaNueva;
 
     // Recargo propio del producto (módulo de costos): solo el dueño.
     let margenData: { margenPorcentaje: number | null } | null = null;
@@ -594,11 +698,19 @@ export async function PATCH(req: NextRequest) {
     if (codigo !== undefined) data.codigo = codigo;
     if (nombre !== undefined) data.nombre = nombre;
     if (categoria !== undefined) data.categoria = categoria || 'General';
-    if (unidad !== undefined) data.unidad = unidad;
+    if (unidad !== undefined) data.unidad = unidadValida(unidad);
     if (precioCosto !== undefined) data.precioCosto = parseFloat(precioCosto) || 0;
     if (costoPackaging !== undefined) data.costoPackaging = parseFloat(costoPackaging) || 0;
     if (costoEnvio !== undefined) data.costoEnvio = parseFloat(costoEnvio) || 0;
     if (precioVenta !== undefined) data.precioVenta = parseFloat(precioVenta) || 0;
+    // Precio de lista (tarjeta, transferencia, cuenta corriente). Vacío = un solo precio.
+    if (body.precioLista !== undefined) {
+      const l = body.precioLista === '' || body.precioLista === null ? null : parseFloat(String(body.precioLista).replace(',', '.'));
+      if (l !== null && (!Number.isFinite(l) || l <= 0 || l >= 1e12)) {
+        return NextResponse.json({ error: 'El precio de lista tiene que ser mayor a cero (o dejalo vacío).' }, { status: 400 });
+      }
+      data.precioLista = l;
+    }
     if (ivaPorcentaje !== undefined) data.ivaPorcentaje = parseFloat(ivaPorcentaje) || 21.0;
     if (stockActual !== undefined) data.stockActual = parseFloat(stockActual) || 0;
     if (stockMinimo !== undefined) data.stockMinimo = parseFloat(stockMinimo) || 0;
@@ -619,6 +731,11 @@ export async function PATCH(req: NextRequest) {
         where: { id },
         data,
       });
+      // Edición directa del número de stock
+      await registrarMovimiento(
+        tx, { empresaId, productoId: id, tipo: 'CORRECCION', usuarioId: getUserId(req) },
+        diferenciaStock(prod.stockActual, updated.stockActual), updated.stockActual.toNumber()
+      );
       await efectosModuloCostos(tx, req, empresaId, prod, updated);
 
       // Replace alternative codes only when explicitly provided
@@ -652,6 +769,14 @@ export async function PATCH(req: NextRequest) {
       }
       return NextResponse.json(await prisma.producto.findUnique({ where: { id } }));
     }
+    if (listaNueva) {
+      try {
+        await fijarListaProducto(empresaId, id, listaNueva, getUserId(req));
+      } catch (e) {
+        return NextResponse.json({ error: `Se guardó el producto, pero no el precio de lista: ${(e as Error).message}` }, { status: 400 });
+      }
+      return NextResponse.json(await prisma.producto.findUnique({ where: { id } }));
+    }
 
     return NextResponse.json(producto);
   } catch (error: any) {
@@ -681,9 +806,9 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Producto no encontrado.' }, { status: 404 });
     }
 
-    await prisma.producto.update({
-      where: { id },
-      data: { activo: false },
+    await prisma.$transaction(async (tx) => {
+      await tx.producto.update({ where: { id }, data: { activo: false } });
+      if (prod.grupoId) await desarmarSiQuedaUna(tx, empresaId, prod.grupoId);
     });
 
     return NextResponse.json({ success: true });

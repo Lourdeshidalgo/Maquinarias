@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Loader2, Search, Link2, Plus, EyeOff, AlertTriangle, CheckCircle2, Trash2 } from 'lucide-react';
+import { Loader2, Search, Link2, Plus, EyeOff, AlertTriangle, CheckCircle2, Trash2, Layers } from 'lucide-react';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { formatMoney } from '@/lib/format';
@@ -13,6 +13,7 @@ type Item = {
   error: string | null; costoListaAnterior: number | null; variacionPct: number | null;
   producto: { id: string; codigo: string; nombre: string; precioCosto: number; precioVenta: number } | null;
   sugerencia: { id: string; codigo: string; nombre: string; proveedor: string | null } | null;
+  varianteDe?: { id: string; codigo: string; nombre: string } | null; // accion VARIANTE (módulo de maquinaria)
   afectaVigente: boolean; costoNuevo: number | null; precioNuevo: number | null; recargo: number | null; bajoMinimo: boolean;
 };
 type Contadores = { subas: number; bajas: number; sinCambios: number; nuevos: number; faltantes: number; errores: number; alertas: number; seleccionados: number };
@@ -46,7 +47,9 @@ const ESTADO_BADGE: Record<string, { clase: string; texto: string }> = {
   ERROR: { clase: 'badge-danger', texto: 'Error' },
 };
 
-export default function VistaPrevia({ id, modo }: { id: string; modo?: 'repuestos' }) {
+// conCatalogo: la empresa tiene el módulo "Maquinaria y repuestos". Sin él los nuevos se crean en Stock
+// (no en el Catálogo) y al terminar se vuelve al historial de importaciones.
+export default function VistaPrevia({ id, modo, conCatalogo }: { id: string; modo?: 'repuestos'; conCatalogo: boolean }) {
   const esRepuestos = modo === 'repuestos';
   const router = useRouter();
   const { showToast, toastNode } = useToast(5000);
@@ -117,12 +120,21 @@ export default function VistaPrevia({ id, modo }: { id: string; modo?: 'repuesto
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'No se pudo aplicar.');
       const partes = [`${d.costosActualizados} costos actualizados`];
-      if (d.creados) partes.push(esRepuestos ? `${d.creados} repuestos nuevos` : `${d.creados} productos nuevos en el Catálogo`);
+      if (d.creados) {
+        partes.push(
+          esRepuestos ? `${d.creados} repuestos nuevos` : conCatalogo ? `${d.creados} productos nuevos en el Catálogo` : `${d.creados} productos creados`
+        );
+      }
       if (d.preciosActualizados) partes.push(`${d.preciosActualizados} precios de venta actualizados`);
       if (d.preciosSugeridos) partes.push(`${d.preciosSugeridos} precios sugeridos para revisar`);
       showToast(`Listo: ${partes.join(', ')}.`, 'success');
-      // Si entraron productos nuevos se va al Catálogo para verlos; si no, al historial.
-      setTimeout(() => router.push(esRepuestos ? '/dashboard/repuestos' : d.creados ? '/dashboard/catalogo' : '/dashboard/costos/importaciones'), 1200);
+      // Si entraron productos nuevos se va al Catálogo para verlos (solo con el módulo); si no, al historial.
+      const destino = esRepuestos
+        ? '/dashboard/repuestos'
+        : conCatalogo && d.creados
+        ? '/dashboard/catalogo'
+        : '/dashboard/costos/importaciones';
+      setTimeout(() => router.push(destino), 1200);
     } catch (e) {
       showToast((e as Error).message, 'error');
       setAplicando(false);
@@ -262,7 +274,7 @@ export default function VistaPrevia({ id, modo }: { id: string; modo?: 'repuesto
                           </div>
                         </>
                       ) : i.estado === 'NUEVO' ? (
-                        <AccionesNuevo item={i} editable={!!editable} onPatch={patch} onVincular={() => setVinculando(i)} />
+                        <AccionesNuevo item={i} editable={!!editable} conCatalogo={conCatalogo} onPatch={patch} onVincular={() => setVinculando(i)} />
                       ) : '—'}
                       {i.estado === 'NUEVO' && i.producto && editable && (
                         <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 4 }} onClick={() => patch({ ids: [i.id], accion: 'CREAR' })}>
@@ -341,10 +353,16 @@ export default function VistaPrevia({ id, modo }: { id: string; modo?: 'repuesto
   );
 }
 
-function AccionesNuevo({ item, editable, onPatch, onVincular }: {
-  item: Item; editable: boolean; onPatch: (b: Record<string, unknown>) => Promise<boolean>; onVincular: () => void;
+function AccionesNuevo({ item, editable, conCatalogo, onPatch, onVincular }: {
+  item: Item; editable: boolean; conCatalogo: boolean; onPatch: (b: Record<string, unknown>) => Promise<boolean>; onVincular: () => void;
 }) {
-  if (!editable) return <span style={{ color: 'var(--text-muted)' }}>{item.accion === 'CREAR' && item.seleccionado ? 'Entra al catálogo' : 'No existe'}</span>;
+  if (!editable) {
+    if (item.accion === 'VARIANTE' && item.varianteDe) {
+      return <span style={{ color: 'var(--text-muted)' }}>Variante de «{item.varianteDe.nombre}»</span>;
+    }
+    const seCrea = conCatalogo ? 'Entra al catálogo' : 'Se crea';
+    return <span style={{ color: 'var(--text-muted)' }}>{item.accion === 'CREAR' && item.seleccionado ? seCrea : 'No existe'}</span>;
+  }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       {item.sugerencia && (
@@ -365,12 +383,21 @@ function AccionesNuevo({ item, editable, onPatch, onVincular }: {
             >
               <Plus size={14} /> No, es otro producto
             </button>
+            {conCatalogo && (
+              <button
+                type="button" className={`btn btn-sm ${item.accion === 'VARIANTE' ? 'btn-primary' : 'btn-secondary'}`}
+                title="Se crea como otra versión del mismo repuesto, con su propio stock, proveedor y precio"
+                onClick={() => onPatch({ ids: [item.id], accion: 'VARIANTE', productoId: item.sugerencia!.id })}
+              >
+                <Layers size={14} /> Es una variante
+              </button>
+            )}
           </div>
         </div>
       )}
       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
         <button type="button" className={`btn btn-sm ${item.accion === 'CREAR' && item.seleccionado ? 'btn-primary' : 'btn-secondary'}`} onClick={() => onPatch({ ids: [item.id], accion: 'CREAR' })}>
-          <Plus size={14} /> Al catálogo
+          <Plus size={14} /> {conCatalogo ? 'Al catálogo' : 'Crear'}
         </button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={onVincular}><Link2 size={14} /> Vincular</button>
         <button type="button" className={`btn btn-sm ${item.accion === 'IGNORAR' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => onPatch({ ids: [item.id], accion: 'IGNORAR' })}>

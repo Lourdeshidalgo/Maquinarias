@@ -16,6 +16,7 @@ export default function SuperadminPage() {
   const [editPlanId, setEditPlanId] = useState('');
   const [editVencimiento, setEditVencimiento] = useState('');
   const [editModuloCostos, setEditModuloCostos] = useState(false);
+  const [editModuloMaquinaria, setEditModuloMaquinaria] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const loadData = async () => {
@@ -45,6 +46,7 @@ export default function SuperadminPage() {
     setEditEstado(emp.estado);
     setEditPlanId(emp.suscripcion?.planId || '');
     setEditModuloCostos(!!emp.moduloCostos);
+    setEditModuloMaquinaria(!!emp.moduloMaquinaria);
     
     if (emp.suscripcion?.fechaVencimiento) {
       const date = new Date(emp.suscripcion.fechaVencimiento);
@@ -74,6 +76,7 @@ export default function SuperadminPage() {
           planId: editPlanId || undefined,
           fechaVencimiento: editVencimiento ? new Date(editVencimiento).toISOString() : undefined,
           moduloCostos: editModuloCostos,
+          moduloMaquinaria: editModuloMaquinaria,
         }),
       });
 
@@ -249,6 +252,14 @@ export default function SuperadminPage() {
                 </label>
                 <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0.25rem 0 0' }}>
                   Importar listas de precios (Excel o PDF), dólar por proveedor, edición rápida de costos y comparador de proveedores.
+                </p>
+
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', marginTop: '0.5rem' }}>
+                  <input type="checkbox" checked={editModuloMaquinaria} onChange={(e) => setEditModuloMaquinaria(e.target.checked)} />
+                  <span className="form-label" style={{ margin: 0 }}>Módulo Maquinaria y repuestos</span>
+                </label>
+                <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0.25rem 0 0' }}>
+                  Catálogo, Repuestos y Servicio técnico (órdenes, presupuestos y cobro en el punto de venta).
                 </p>
               </div>
               <div className="modal-footer">

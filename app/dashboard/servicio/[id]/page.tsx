@@ -7,12 +7,14 @@ import { ArrowLeft, Wrench, Loader2, Save, Plus, Trash2, Printer, MessageCircle,
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { BadgeEstado } from '@/components/servicio/BadgeEstado';
-import { ESTADOS_COBRABLES, TIPOS_ORDEN, ACCESORIOS_FRECUENTES, FORMAS_PAGO_SENA, MODALIDADES, infoEstado, infoModalidad, totalesServicio, transicionesDe, type EstadoServicio } from '@/lib/servicio/estados';
+import FichaOrdenCerrada from '@/components/servicio/FichaOrdenCerrada';
+import { ESTADOS_COBRABLES, TIPOS_ORDEN, ACCESORIOS_FRECUENTES, FORMAS_PAGO_SENA, MODALIDADES, estaEntregada, estadoActual, infoEstado, infoModalidad, totalesServicio, transicionesDe, type EstadoServicio } from '@/lib/servicio/estados';
 import { formatMoney } from '@/lib/format';
 
 type Item = {
   key: string; tipo: 'REPUESTO' | 'MANO_OBRA' | 'OTRO'; productoId: string | null; descripcion: string; cantidad: string; precioUnitario: string;
   codigo?: string | null; stockDisponible?: number | null; proveedorId?: string | null; proveedor?: string | null;
+  aPedir?: boolean; // repuesto a pedir al proveedor: no descuenta stock
 };
 type Datos = {
   clienteId: string | null; clienteNombre: string; clienteTelefono: string; equipoTipo: string; equipoMarca: string; equipoModelo: string;
@@ -22,6 +24,7 @@ type Datos = {
 type Evento = { id: string; estadoAnterior: string | null; estadoNuevo: string; detalle: string | null; usuario: string | null; createdAt: string };
 type Orden = {
   id: string; numero: number; estado: string; stockDescontado: boolean; createdAt: string; eventos: Evento[]; modalidad: string;
+  entregadoAt: string | null; ventaId: string | null;
   senaMonto: number | string; senaFormaPago: string | null; senaFecha: string | null;
   venta: { id: string; tipoComprobante: string; puntoVenta: number; numeroComprobante: number; total: number; fecha: string } | null;
 };
@@ -29,6 +32,8 @@ type OpcionProveedor = { proveedorId: string | null; proveedor: string | null; p
 type ProductoBusqueda = {
   id: string; codigo: string; nombre: string; precioVenta: number; stockActual: number; esRepuesto?: boolean; soloCatalogo?: boolean; codigoFabricante?: string | null;
   marca?: string | null; compatibles?: string | null; ubicacion?: string | null; opciones: OpcionProveedor[];
+  // Variantes (módulo de maquinaria): las de un mismo repuesto vienen juntas
+  grupoId?: string | null; grupoNombre?: string | null; tipo?: string; venderPrimero?: boolean; rojo?: boolean;
 };
 type ClienteLista = { id: string; razonSocial: string; telefono: string | null; celular: string | null; tipoDoc: string; nroDoc: string; codigo: number | null; localidad: string | null };
 
@@ -42,7 +47,7 @@ const VACIO: Datos = {
 const instantanea = (d: Datos, items: Item[]) =>
   JSON.stringify({
     d,
-    items: items.map((i) => [i.tipo, i.productoId, i.proveedorId ?? null, i.descripcion, i.cantidad, i.precioUnitario]),
+    items: items.map((i) => [i.tipo, i.productoId, i.proveedorId ?? null, i.descripcion, i.cantidad, i.precioUnitario, !!i.aPedir]),
   });
 
 let contador = 0;
@@ -51,14 +56,11 @@ const fechaHora = (s: string) => new Date(s).toLocaleString('es-AR', { timeZone:
 const soloEntero = (v: string) => v.replace(/\D/g, '');
 
 const CONFIRMACIONES: Partial<Record<EstadoServicio, { titulo: string; mensaje: string; danger?: boolean }>> = {
-  COTIZADO: { titulo: 'Marcar como cotizado', mensaje: 'El presupuesto queda enviado y la orden espera la respuesta del cliente. El stock no se toca.' },
-  ACEPTADO: { titulo: 'El cliente aceptó', mensaje: 'Los repuestos del presupuesto se descuentan del stock ahora (quedan apartados para esta reparación).' },
+  PENDIENTE: { titulo: 'Volver a pendiente', mensaje: 'La orden vuelve a esperar el presupuesto o la respuesta del cliente. Si había repuestos descontados, vuelven al stock.' },
+  ACEPTADO: { titulo: 'El cliente aceptó', mensaje: 'Los repuestos del presupuesto se descuentan del stock ahora (quedan apartados para esta reparación). Los marcados "a pedir" no.' },
+  TERMINADO: { titulo: 'Reparación terminada', mensaje: 'La orden queda terminada: avisale al cliente. Se entrega cobrándola en el POS (o "Entregar sin cobrar" si no hay nada que cobrar).' },
   NO_ACEPTADO: { titulo: 'El cliente no aceptó', mensaje: 'La orden queda como no aceptada. Si había repuestos descontados, vuelven al stock.', danger: true },
   CANCELADO: { titulo: 'Cancelar la orden', mensaje: 'La orden se cancela. Si había repuestos descontados, vuelven al stock.', danger: true },
-  EN_REPARACION: { titulo: 'Pasar a reparación', mensaje: 'La orden pasa a reparación. Si tiene repuestos cargados, se descuentan del stock ahora.' },
-  ENTREGADO: { titulo: 'Entregar sin cobrar', mensaje: 'La orden queda entregada sin pasar por el POS. No se emite comprobante.' },
-  EN_ESPERA: { titulo: 'Poner en espera', mensaje: 'La orden queda frenada (por ejemplo, esperando repuestos). Los repuestos apartados siguen apartados.' },
-  SIN_REPARACION: { titulo: 'Sin reparación', mensaje: 'El equipo no tiene arreglo. Si había repuestos descontados, vuelven al stock. Después se entrega sin reparar, o se cobra la revisión en el POS.', danger: true },
 };
 
 // Botón verde de WhatsApp para enviar el presupuesto.
@@ -101,10 +103,10 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
       modalidad: o.modalidad ?? 'PRESUPUESTAR', accesorios: o.accesorios ?? '', notasInternas: o.notasInternas ?? '',
       tipoOrden: o.tipoOrden ?? 'TALLER', ordenExterna: o.ordenExterna ?? '',
     };
-    const nuevosItems: Item[] = o.items.map((i: { tipo: Item['tipo']; productoId: string | null; proveedorId: string | null; proveedor: string | null; descripcion: string; cantidad: number; precioUnitario: number; codigo: string | null; stockDisponible: number | null }) => ({
+    const nuevosItems: Item[] = o.items.map((i: { tipo: Item['tipo']; productoId: string | null; proveedorId: string | null; proveedor: string | null; descripcion: string; cantidad: number; precioUnitario: number; codigo: string | null; stockDisponible: number | null; aPedir?: boolean }) => ({
       key: nuevaKey(), tipo: i.tipo, productoId: i.productoId, descripcion: i.descripcion, cantidad: String(i.cantidad),
       precioUnitario: String(Math.round(i.precioUnitario)), codigo: i.codigo, stockDisponible: i.stockDisponible,
-      proveedorId: i.proveedorId, proveedor: i.proveedor,
+      proveedorId: i.proveedorId, proveedor: i.proveedor, aPedir: !!i.aPedir,
     }));
     setOrden(o);
     setSenaInput(Number(o.senaMonto) > 0 ? String(Math.round(Number(o.senaMonto))) : '');
@@ -128,7 +130,7 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
 
   const hayCambios = esNueva || instantanea(datos, items) !== original;
   const sena = Number(orden?.senaMonto) || 0;
-  const cerrada = orden?.estado === 'ENTREGADO';
+  const cerrada = !!orden && estaEntregada(orden); // ya entregada: no se modifica
   const totales = useMemo(
     () => totalesServicio(items.map((i) => ({ tipo: i.tipo, cantidad: Number(i.cantidad) || 0, precioUnitario: Number(i.precioUnitario) || 0 }))),
     [items]
@@ -143,7 +145,7 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
       const body = {
         ...datos,
         fechaPrometida: datos.fechaPrometida || null,
-        items: items.map((i) => ({ tipo: i.tipo, productoId: i.productoId, proveedorId: i.proveedorId ?? null, descripcion: i.descripcion, cantidad: i.cantidad, precioUnitario: i.precioUnitario || '0' })),
+        items: items.map((i) => ({ tipo: i.tipo, productoId: i.productoId, proveedorId: i.proveedorId ?? null, descripcion: i.descripcion, cantidad: i.cantidad, precioUnitario: i.precioUnitario || '0', aPedir: !!i.aPedir })),
       };
       const r = await fetch(esNueva ? '/api/tenant/servicio/ordenes' : `/api/tenant/servicio/ordenes/${id}`, {
         method: esNueva ? 'POST' : 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -194,10 +196,7 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
 
   const cambiarEstado = async (destino: EstadoServicio) => {
     if (!orden) return;
-    const vuelveAtras = destino === 'COTIZADO' && orden.stockDescontado;
-    const conf = vuelveAtras
-      ? { titulo: 'Volver a cotizado', mensaje: 'La orden vuelve a esperar respuesta del cliente y los repuestos vuelven al stock.' }
-      : CONFIRMACIONES[destino] ?? { titulo: `Pasar a "${infoEstado(destino).etiqueta}"`, mensaje: infoEstado(destino).ayuda };
+    const conf = CONFIRMACIONES[destino] ?? { titulo: `Pasar a "${infoEstado(destino).etiqueta}"`, mensaje: infoEstado(destino).ayuda };
     const ok = await confirm({ title: conf.titulo, message: conf.mensaje, confirmText: 'Confirmar', danger: 'danger' in conf ? conf.danger : false });
     if (!ok) return;
     setCambiando(true);
@@ -212,6 +211,27 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
       await cargar();
     } catch (e) {
       showToast((e as Error).message || 'No se pudo cambiar el estado.', 'error');
+    } finally {
+      setCambiando(false);
+    }
+  };
+
+  const entregarSinCobrar = async () => {
+    const ok = await confirm({
+      title: 'Entregar sin cobrar',
+      message: 'La orden queda entregada sin pasar por el POS (garantía o sin cargo). No se emite comprobante.',
+      confirmText: 'Entregar',
+    });
+    if (!ok) return;
+    setCambiando(true);
+    try {
+      const r = await fetch(`/api/tenant/servicio/ordenes/${id}/entregar`, { method: 'POST' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      showToast('La orden quedó entregada.', 'success');
+      await cargar();
+    } catch (e) {
+      showToast((e as Error).message || 'No se pudo entregar.', 'error');
     } finally {
       setCambiando(false);
     }
@@ -257,9 +277,23 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
   if (cargando) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
   if (!esNueva && !orden) return <div className="card">{toastNode}No se encontró la orden. <Link href="/dashboard/servicio">Volver</Link></div>;
 
-  const estado = (orden?.estado ?? 'RECIBIDO') as EstadoServicio;
-  const destinos = transicionesDe(estado, orden?.modalidad);
-  const cobrable = !!orden && ESTADOS_COBRABLES.includes(estado) && !orden.venta && items.length > 0;
+  // Ya entregada: ficha de solo lectura, sin nada para modificar.
+  if (orden && cerrada) {
+    return (
+      <FichaOrdenCerrada orden={{
+        ...orden, ...datos, senaMonto: Number(orden.senaMonto) || 0,
+        items: items.map((i) => ({ tipo: i.tipo, descripcion: i.descripcion, codigo: i.codigo, cantidad: Number(i.cantidad) || 0, precioUnitario: Number(i.precioUnitario) || 0, aPedir: i.aPedir })),
+      }} />
+    );
+  }
+
+  const estado = estadoActual(orden?.estado ?? 'PENDIENTE');
+  const destinos = transicionesDe(estado, cerrada);
+  // Aceptada o terminada y sin entregar: se cobra en el POS. El botón se ve siempre; sin presupuesto
+  // queda deshabilitado (no hay nada para cobrar) y dice qué falta.
+  const cobrable = !!orden && ESTADOS_COBRABLES.includes(estado) && !cerrada;
+  const sinPresupuesto = items.length === 0;
+  const entregableSinCobrar = !!orden && estado === 'TERMINADO' && !cerrada && !(Number(orden.senaMonto) > 0);
   const campo = (k: keyof Datos, etiqueta: string, props: Record<string, unknown> = {}) => (
     <div className="form-group" style={{ margin: 0 }}>
       <label className="form-label">{etiqueta}</label>
@@ -280,6 +314,7 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
             <Wrench size={24} style={{ color: 'var(--primary)' }} />
             {esNueva ? 'Nueva orden de servicio' : `Orden N° ${orden!.numero}`}
             {!esNueva && <BadgeEstado estado={estado} />}
+            {cerrada && <span className="badge badge-success" style={{ fontSize: '0.75rem' }}>Entregada</span>}
           </h2>
           {!esNueva && <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{infoEstado(estado).ayuda}</p>}
         </div>
@@ -298,8 +333,8 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
             )}
             {cobrable && (
               <button
-                type="button" className="btn btn-primary" disabled={hayCambios}
-                title={hayCambios ? 'Guardá los cambios antes de cobrar' : undefined}
+                type="button" className="btn btn-primary" disabled={hayCambios || sinPresupuesto}
+                title={sinPresupuesto ? 'Cargá en el presupuesto lo que hay que cobrar (repuestos o mano de obra)' : hayCambios ? 'Guardá los cambios antes de cobrar' : undefined}
                 onClick={() => router.push(`/dashboard/ventas?orden=${id}`)}
               >
                 <ShoppingCart size={16} /> Cobrar en el POS
@@ -326,8 +361,18 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
               </button>
             );
           })}
-          {estado === 'SIN_REPARACION' && <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Entregalo sin cobrar, o cobrá la revisión en el POS (dejá en el presupuesto solo ese cargo).</span>}
-          {estado === 'LISTO' && <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{orden?.modalidad === 'GARANTIA' ? 'Si hay algo para cobrar, usá el POS; si no, entregala sin cargo.' : 'Para entregar, cobrala en el POS.'}</span>}
+          {entregableSinCobrar && (
+            <button type="button" className="btn btn-sm btn-secondary" disabled={cambiando || hayCambios} onClick={entregarSinCobrar} title="Garantía o sin cargo: se entrega sin pasar por el POS">
+              Entregar sin cobrar
+            </button>
+          )}
+          {estado === 'TERMINADO' && !cerrada && (
+            <span style={{ fontSize: '0.8rem', color: sinPresupuesto ? '#b45309' : 'var(--text-muted)' }}>
+              {sinPresupuesto
+                ? `Para cobrarla en el POS, cargá en el Presupuesto lo que hay que cobrar (repuestos o mano de obra)${entregableSinCobrar ? ', o entregala sin cobrar' : ''}.`
+                : `Para entregar, cobrala en el POS${entregableSinCobrar ? ' (o entregala sin cobrar si no hay nada que cobrar)' : ''}.`}
+            </span>
+          )}
           {hayCambios && <span style={{ fontSize: '0.8rem', color: '#b45309' }}>Guardá los cambios para poder cambiar el estado.</span>}
         </div>
       )}
@@ -507,7 +552,7 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
               <tbody>
                 {items.map((i) => {
                   const cant = Number(i.cantidad) || 0;
-                  const sinStock = i.tipo === 'REPUESTO' && i.stockDisponible != null && cant > i.stockDisponible;
+                  const sinStock = i.tipo === 'REPUESTO' && !i.aPedir && i.stockDisponible != null && cant > i.stockDisponible;
                   return (
                     <tr key={i.key}>
                       <td style={{ whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
@@ -518,7 +563,11 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
                         {i.tipo === 'REPUESTO' && (
                           <div style={{ fontSize: '0.74rem', color: sinStock ? '#b91c1c' : 'var(--text-muted)', marginTop: 2 }}>
                             {i.codigo} · stock disponible {i.stockDisponible ?? '—'}{i.proveedor ? ` · proveedor ${i.proveedor}` : ''}
-                            {sinStock && <> <AlertTriangle size={11} /> no alcanza: se puede cotizar igual</>}
+                            {sinStock && <> <AlertTriangle size={11} /> no alcanza: se puede cotizar igual o marcarlo a pedir</>}
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 8, color: i.aPedir ? '#b45309' : 'var(--text-muted)', cursor: cerrada ? 'default' : 'pointer' }}>
+                              <input type="checkbox" checked={!!i.aPedir} disabled={cerrada} onChange={(e) => setItem(i.key, { aPedir: e.target.checked })} />
+                              a pedir al proveedor (no descuenta stock)
+                            </label>
                           </div>
                         )}
                       </td>
@@ -552,6 +601,8 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
               key: nuevaKey(), tipo: 'REPUESTO', productoId: p.id, descripcion: p.nombre, cantidad: '1',
               precioUnitario: String(Math.round(o.precio || 0)), codigo: p.codigo, stockDisponible: Number(p.stockActual),
               proveedorId: o.proveedorId, proveedor: o.proveedor,
+              // Lo que está en rojo (sin stock o solo de catálogo) se presupuesta a pedir al proveedor.
+              aPedir: !!p.soloCatalogo || Number(p.stockActual) <= 0,
             }])} />
             <button type="button" className="btn btn-secondary" onClick={() => setItems((l) => [...l, { key: nuevaKey(), tipo: 'MANO_OBRA', productoId: null, descripcion: 'Mano de obra', cantidad: '1', precioUnitario: '' }])}>
               <Hammer size={16} /> Mano de obra
@@ -672,8 +723,22 @@ function BuscadorRepuesto({ onElegir }: { onElegir: (p: ProductoBusqueda, o: Opc
               No está en Repuestos ni en el stock. Podés cargarlo como <strong>Otro cargo</strong> con descripción y precio a mano.
             </div>
           )}
-          {resultados.map((p) => {
+          {resultados.map((p, idx) => {
             const varios = p.opciones.length > 1;
+            // Variantes: encabezado del repuesto antes de la primera de cada grupo
+            const encabezado = p.grupoId && resultados[idx - 1]?.grupoId !== p.grupoId && (
+              <div style={{ padding: '0.35rem 0.75rem', background: 'var(--bg-tertiary)', fontSize: '0.78rem', fontWeight: 700 }}>
+                {p.grupoNombre ?? 'Repuesto'} · variantes
+              </div>
+            );
+            const marcas = (
+              <>
+                {p.grupoId && <span className="badge badge-info" style={{ fontSize: '0.64rem', marginLeft: 4 }}>{p.tipo ?? 'Sin tipo'}</span>}
+                {p.venderPrimero && <span className="badge badge-success" style={{ fontSize: '0.64rem', marginLeft: 4 }}>Vender primero</span>}
+                {p.rojo && <span className="badge badge-danger" style={{ fontSize: '0.64rem', marginLeft: 4 }}>{p.soloCatalogo ? 'a pedir' : 'sin stock · a pedir'}</span>}
+              </>
+            );
+            const colorNombre = p.rojo ? '#b91c1c' : undefined;
             const detalle = (
               <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
                 {p.codigo}{p.codigoFabricante ? ` · N° parte ${p.codigoFabricante}` : ''}{p.marca ? ` · ${p.marca}` : ''} · {p.soloCatalogo ? 'solo en lista (sin stock)' : `stock ${Number(p.stockActual)}`}
@@ -687,20 +752,25 @@ function BuscadorRepuesto({ onElegir }: { onElegir: (p: ProductoBusqueda, o: Opc
             if (!varios) {
               const o = p.opciones[0];
               return (
-                <button key={p.id} type="button" onClick={() => elegir(p, o)} style={{ ...estiloFila, padding: '0.5rem 0.75rem', borderBottom: '1px solid var(--border-color)' }}>
+                <div key={p.id}>
+                {encabezado}
+                <button type="button" onClick={() => elegir(p, o)} style={{ ...estiloFila, padding: '0.5rem 0.75rem', borderBottom: '1px solid var(--border-color)', paddingLeft: p.grupoId ? '1.25rem' : '0.75rem' }}>
                   <span>
-                    <strong>{p.nombre}</strong> {p.esRepuesto && <Package size={12} aria-label="Repuesto" />}<br />
+                    <strong style={{ color: colorNombre }}>{p.nombre}</strong> {p.esRepuesto && <Package size={12} aria-label="Repuesto" />}{marcas}<br />
                     {detalle}{o.proveedor ? <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}> · {o.proveedor}</span> : null}
                     {extra}
                   </span>
                   <strong style={{ whiteSpace: 'nowrap' }}>{formatMoney(o.precio)}</strong>
                 </button>
+                </div>
               );
             }
             return (
-              <div key={p.id} style={{ borderBottom: '1px solid var(--border-color)', padding: '0.5rem 0 0.35rem' }}>
+              <div key={p.id}>
+              {encabezado}
+              <div style={{ borderBottom: '1px solid var(--border-color)', padding: '0.5rem 0 0.35rem' }}>
                 <div style={{ padding: '0 0.75rem 0.25rem' }}>
-                  <strong>{p.nombre}</strong> {p.esRepuesto && <Package size={12} aria-label="Repuesto" />}<br />
+                  <strong style={{ color: colorNombre }}>{p.nombre}</strong> {p.esRepuesto && <Package size={12} aria-label="Repuesto" />}{marcas}<br />
                   {detalle}
                   <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}> · lo venden {p.opciones.length} proveedores, elegí uno:</span>
                   {extra}
@@ -719,6 +789,7 @@ function BuscadorRepuesto({ onElegir }: { onElegir: (p: ProductoBusqueda, o: Opc
                     <strong style={{ whiteSpace: 'nowrap' }}>{formatMoney(o.precio)}</strong>
                   </button>
                 ))}
+              </div>
               </div>
             );
           })}

@@ -72,7 +72,11 @@ export default function DashboardLayout({
         
         <main className="container" style={{ flex: 1, overflowY: 'auto' }}>
           <AvisoSuscripcion empresa={session?.empresa} />
-          <PestanasSeccion rol={session?.rol} moduloCostos={session?.empresa?.moduloCostos} />
+          <PestanasSeccion
+            rol={session?.rol}
+            moduloCostos={session?.empresa?.moduloCostos}
+            moduloMaquinaria={session?.empresa?.moduloMaquinaria}
+          />
           {children}
         </main>
       </div>

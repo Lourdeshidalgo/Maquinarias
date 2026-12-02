@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { History, Loader2, Undo2, Eye, Download, FileUp } from 'lucide-react';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
-import { useModuloCostos, ModuloCostosInactivo } from '@/components/costos/useModuloCostos';
+import { useModulo, ModuloInactivo } from '@/components/modulos/useModulo';
 
 type Importacion = {
   id: string; estado: string; fechaVigencia: string; createdAt: string; aplicadaAt: string | null; deshechaAt: string | null;
@@ -23,7 +23,7 @@ const ESTADOS: Record<string, { clase: string; texto: string }> = {
 const fecha = (s: string | null) => (s ? new Date(s).toLocaleDateString('es-AR') : '—');
 
 export default function ImportacionesPage() {
-  const modulo = useModuloCostos();
+  const modulo = useModulo('costos');
   const { showToast, toastNode } = useToast(5000);
   const { confirm, confirmNode } = useConfirm();
   const [lista, setLista] = useState<Importacion[]>([]);
@@ -71,7 +71,7 @@ export default function ImportacionesPage() {
   };
 
   if (modulo.cargando) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
-  if (!modulo.activo || !modulo.esDueno) return <ModuloCostosInactivo />;
+  if (!modulo.activo || !modulo.esDueno) return <ModuloInactivo modulo="costos" />;
 
   return (
     <div>

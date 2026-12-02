@@ -129,7 +129,7 @@ export async function POST(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
-    const { id, estado, planId, fechaVencimiento, mensajeAviso, moduloCostos } = await req.json();
+    const { id, estado, planId, fechaVencimiento, mensajeAviso, moduloCostos, moduloMaquinaria } = await req.json();
 
     if (!id) {
       return NextResponse.json({ error: 'ID de empresa requerido.' }, { status: 400 });
@@ -139,6 +139,7 @@ export async function PUT(req: NextRequest) {
     if (estado) empresaUpdate.estado = estado;
     if (mensajeAviso !== undefined) empresaUpdate.mensajeAviso = mensajeAviso ? mensajeAviso.trim() || null : null;
     if (typeof moduloCostos === 'boolean') empresaUpdate.moduloCostos = moduloCostos;
+    if (typeof moduloMaquinaria === 'boolean') empresaUpdate.moduloMaquinaria = moduloMaquinaria;
 
     const antes = await prisma.empresa.findUnique({ where: { id }, select: { moduloCostos: true } });
 

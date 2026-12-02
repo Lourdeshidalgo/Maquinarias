@@ -1,47 +1,53 @@
 // Estados de una orden de servicio técnico y reglas que comparten la pantalla
 // y el servidor. Sin dependencias de servidor.
 
+// Cinco estados. "Entregado" no es un estado: es una marca de la orden terminada (entregadoAt),
+// que se pone sola al cobrarla en el Punto de venta o con "Entregar sin cobrar" (garantía).
 export const ESTADOS_SERVICIO = [
-  { estado: 'RECIBIDO', etiqueta: 'Recibido', color: '#64748b', fondo: '#f1f5f9', ayuda: 'Ingresó el equipo, falta cotizar' },
-  { estado: 'COTIZADO', etiqueta: 'Cotizado', color: '#b45309', fondo: '#fef3c7', ayuda: 'Presupuesto enviado, esperando respuesta' },
-  { estado: 'ACEPTADO', etiqueta: 'Aceptado', color: '#1d4ed8', fondo: '#dbeafe', ayuda: 'El cliente aceptó: los repuestos se descontaron del stock' },
-  { estado: 'EN_REPARACION', etiqueta: 'En reparación', color: '#7c3aed', fondo: '#ede9fe', ayuda: 'Trabajando en el equipo' },
-  { estado: 'EN_ESPERA', etiqueta: 'En espera', color: '#c2410c', fondo: '#ffedd5', ayuda: 'Frenada: esperando repuestos o una respuesta (los repuestos siguen apartados)' },
-  { estado: 'LISTO', etiqueta: 'Listo para retirar', color: '#047857', fondo: '#d1fae5', ayuda: 'Terminado, avisarle al cliente' },
-  { estado: 'ENTREGADO', etiqueta: 'Entregado', color: '#15803d', fondo: '#dcfce7', ayuda: 'Cobrado y entregado' },
-  { estado: 'SIN_REPARACION', etiqueta: 'Sin reparación', color: '#9f1239', fondo: '#ffe4e6', ayuda: 'El equipo no tiene arreglo: se entrega sin reparar' },
+  { estado: 'PENDIENTE', etiqueta: 'Pendiente', color: '#b45309', fondo: '#fef3c7', ayuda: 'Ingresó el equipo: falta presupuestar o que el cliente responda' },
+  { estado: 'ACEPTADO', etiqueta: 'Aceptado', color: '#1d4ed8', fondo: '#dbeafe', ayuda: 'El cliente aceptó: se está reparando (los repuestos se descontaron del stock)' },
+  { estado: 'TERMINADO', etiqueta: 'Terminado', color: '#15803d', fondo: '#dcfce7', ayuda: 'Reparación terminada: avisarle al cliente y cobrar al entregar' },
   { estado: 'NO_ACEPTADO', etiqueta: 'No aceptado', color: '#b91c1c', fondo: '#fee2e2', ayuda: 'El cliente no aceptó el presupuesto' },
   { estado: 'CANCELADO', etiqueta: 'Cancelado', color: '#475569', fondo: '#e2e8f0', ayuda: 'Orden cancelada' },
 ] as const;
 
 export type EstadoServicio = (typeof ESTADOS_SERVICIO)[number]['estado'];
 
-export const infoEstado = (e: string) => ESTADOS_SERVICIO.find((x) => x.estado === e) ?? ESTADOS_SERVICIO[0];
+// Estados de antes (10) → los cinco de ahora. La migración los convierte; esto cubre una base
+// que se sincronizó sin correrla (prisma db push no ejecuta los UPDATE).
+const ANTERIORES: Record<string, EstadoServicio> = {
+  RECIBIDO: 'PENDIENTE', COTIZADO: 'PENDIENTE', EN_REPARACION: 'ACEPTADO', EN_ESPERA: 'ACEPTADO',
+  LISTO: 'TERMINADO', ENTREGADO: 'TERMINADO', SIN_REPARACION: 'TERMINADO',
+};
+
+/** Nombres guardados que corresponden a un estado (el de ahora y los de antes), para filtrar. */
+export const nombresDe = (e: EstadoServicio) => [e, ...Object.keys(ANTERIORES).filter((k) => ANTERIORES[k] === e)];
+
+/** Estado de la orden con los nombres de ahora. */
+export const estadoActual = (e: string): EstadoServicio => ANTERIORES[e] ?? (e as EstadoServicio);
+
+/** La orden ya se entregó (cobrada en el POS o entregada sin cobrar): no se modifica más. */
+export const estaEntregada = (o: { entregadoAt?: Date | string | null; ventaId?: string | null; estado?: string }) =>
+  !!o.entregadoAt || !!o.ventaId || o.estado === 'ENTREGADO';
+
+export const infoEstado = (e: string) => ESTADOS_SERVICIO.find((x) => x.estado === estadoActual(e)) ?? ESTADOS_SERVICIO[0];
 
 /** Estados en los que los repuestos tienen que estar descontados del stock. */
-export const ESTADOS_CON_STOCK: EstadoServicio[] = ['ACEPTADO', 'EN_REPARACION', 'EN_ESPERA', 'LISTO', 'ENTREGADO'];
+export const ESTADOS_CON_STOCK: EstadoServicio[] = ['ACEPTADO', 'TERMINADO'];
 
-/** Estados desde los que se puede cobrar la orden en el POS. */
-export const ESTADOS_COBRABLES: EstadoServicio[] = ['ACEPTADO', 'EN_REPARACION', 'EN_ESPERA', 'LISTO', 'SIN_REPARACION'];
+/** Estados desde los que se puede cobrar la orden en el POS (si todavía no se entregó). */
+export const ESTADOS_COBRABLES: EstadoServicio[] = ['ACEPTADO', 'TERMINADO'];
 
-/** Estados que siguen "en curso" (el equipo todavía está en el taller). */
-export const ESTADOS_EN_CURSO: EstadoServicio[] = ['RECIBIDO', 'COTIZADO', 'ACEPTADO', 'EN_REPARACION', 'EN_ESPERA', 'LISTO', 'SIN_REPARACION'];
-
-/** Estados terminados: la orden ya no se edita. */
-export const ESTADOS_CERRADOS: EstadoServicio[] = ['ENTREGADO'];
+/** Estados que siguen "en curso" (el equipo puede estar todavía en el taller). */
+export const ESTADOS_EN_CURSO: EstadoServicio[] = ['PENDIENTE', 'ACEPTADO', 'TERMINADO'];
 
 /** A qué estados se puede pasar desde cada uno (botones de la orden). */
 export const TRANSICIONES: Record<EstadoServicio, EstadoServicio[]> = {
-  RECIBIDO: ['COTIZADO', 'SIN_REPARACION', 'CANCELADO'],
-  COTIZADO: ['ACEPTADO', 'NO_ACEPTADO', 'RECIBIDO', 'SIN_REPARACION', 'CANCELADO'],
-  ACEPTADO: ['EN_REPARACION', 'EN_ESPERA', 'LISTO', 'COTIZADO', 'SIN_REPARACION', 'CANCELADO'],
-  EN_REPARACION: ['LISTO', 'EN_ESPERA', 'ACEPTADO', 'SIN_REPARACION', 'CANCELADO'],
-  EN_ESPERA: ['EN_REPARACION', 'LISTO', 'SIN_REPARACION', 'CANCELADO'],
-  LISTO: ['EN_REPARACION', 'CANCELADO'], // ENTREGADO se pasa cobrando en el POS
-  SIN_REPARACION: ['ENTREGADO', 'RECIBIDO', 'CANCELADO'], // se entrega sin reparar (o se cobra la revisión en el POS)
-  ENTREGADO: [],
-  NO_ACEPTADO: ['COTIZADO', 'CANCELADO'],
-  CANCELADO: ['RECIBIDO'],
+  PENDIENTE: ['ACEPTADO', 'NO_ACEPTADO', 'CANCELADO'],
+  ACEPTADO: ['TERMINADO', 'PENDIENTE', 'CANCELADO'],
+  TERMINADO: ['ACEPTADO', 'CANCELADO'], // se entrega cobrando en el POS (o "Entregar sin cobrar")
+  NO_ACEPTADO: ['PENDIENTE', 'CANCELADO'],
+  CANCELADO: ['PENDIENTE'],
 };
 
 /** Cómo entró la orden: en el taller o por WhatsApp. */
@@ -63,15 +69,10 @@ export type Modalidad = (typeof MODALIDADES)[number]['modalidad'];
 
 export const infoModalidad = (m: string | null | undefined) => MODALIDADES.find((x) => x.modalidad === m) ?? MODALIDADES[0];
 
-/** Estados a los que se puede pasar, según cómo se atiende la orden. */
-export function transicionesDe(estado: string, modalidad?: string | null): EstadoServicio[] {
-  const base = [...(TRANSICIONES[estado as EstadoServicio] ?? [])];
-  const sinPresupuesto = modalidad === 'REPARACION_DIRECTA' || modalidad === 'GARANTIA';
-  // Reparación directa y garantía no esperan la aceptación del presupuesto
-  if (estado === 'RECIBIDO' && sinPresupuesto) base.unshift('EN_REPARACION');
-  // En garantía se entrega sin pasar por el POS
-  if (estado === 'LISTO' && modalidad === 'GARANTIA') base.push('ENTREGADO');
-  return base;
+/** Estados a los que se puede pasar. Una orden ya entregada no cambia de estado. */
+export function transicionesDe(estado: string, entregada = false): EstadoServicio[] {
+  if (entregada) return [];
+  return [...(TRANSICIONES[estadoActual(estado)] ?? [])];
 }
 
 /** Accesorios frecuentes para cargar con un clic. */

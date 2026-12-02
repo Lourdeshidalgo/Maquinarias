@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { costoReal, margenResultante, precioDeVenta, resolverMargen, type NivelMargen } from '@/lib/costos';
 import { cargarReglasMargen, obtenerConfigCostos } from '@/lib/costos-db';
 import { actualizarEnLote } from '@/lib/listas/sql';
+import { acompanarPrecioLista } from '@/lib/precios-db';
 
 // Recálculo de precios de venta según las reglas de recargo. Lo usan el
 // cambio de reglas, la cotización del dólar y los ajustes masivos. Nunca
@@ -94,6 +95,7 @@ export async function aplicarPrecios(
   });
 
   if (modo === 'AUTOMATICO') {
+    await acompanarPrecioLista(db, empresaId, filas.map((f) => ({ id: f.productoId, precioVenta: f.precioNuevo })));
     await actualizarEnLote(
       db, 'Producto', { precioVenta: 'numeric' },
       filas.map((f) => ({ id: f.productoId, precioVenta: f.precioNuevo })),

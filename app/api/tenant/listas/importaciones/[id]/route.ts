@@ -79,14 +79,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const incluyeIva = mapeo.incluyeIva ?? true;
 
     const filas = items.map((i) => {
-      const p = i.productoId ? productoPorId.get(i.productoId) : undefined;
+      // VARIANTE: productoId es el producto base; la fila se crea como producto nuevo (como CREAR).
+      const esVariante = i.accion === 'VARIANTE';
+      const base = esVariante && i.productoId ? productoPorId.get(i.productoId) : undefined;
+      const p = i.productoId && !esVariante ? productoPorId.get(i.productoId) : undefined;
       const sugerido = i.sugerenciaProductoId ? productoPorId.get(i.sugerenciaProductoId) : undefined;
       const preferidoActual = p ? preferidoPorProducto.get(p.id) : undefined;
       // El costo vigente cambia si este proveedor es el preferido (o el producto no tiene preferido).
-      const afectaVigente = i.accion === 'CREAR' || !p || !preferidoActual || preferidoActual === imp.proveedorId;
+      const afectaVigente = i.accion === 'CREAR' || esVariante || !p || !preferidoActual || preferidoActual === imp.proveedorId;
 
       let calculo = null;
-      if (i.precio && (p || i.accion === 'CREAR')) {
+      if (i.precio && (p || i.accion === 'CREAR' || esVariante)) {
         calculo = calcularFila(
           ctx,
           { precio: i.precio.toNumber(), moneda: i.moneda || 'ARS', bonificaciones: i.bonificaciones },
@@ -112,6 +115,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         producto: p
           ? { id: p.id, codigo: p.codigo, nombre: p.nombre, precioCosto: p.precioCosto.toNumber(), precioVenta: p.precioVenta.toNumber(), activo: p.activo }
           : null,
+        varianteDe: base ? { id: base.id, codigo: base.codigo, nombre: base.nombre } : null,
         sugerencia: sugerido ? { id: sugerido.id, codigo: sugerido.codigo, nombre: sugerido.nombre, proveedor: sugerido.proveedor?.nombre ?? null } : null,
         afectaVigente,
         costoNuevo: afectaVigente ? calculo?.costoNuevo ?? null : null,

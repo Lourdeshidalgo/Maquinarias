@@ -1,14 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { BookOpen, Search, Loader2, PackagePlus, ImageOff, X, LayoutGrid, Table2, FileDown, FileSpreadsheet } from 'lucide-react';
+import { BookOpen, Search, Loader2, ImageOff, X, LayoutGrid, Table2, FileDown, FileSpreadsheet, Camera } from 'lucide-react';
 import { useToast } from '@/components/Toast';
 import { formatMoney } from '@/lib/format';
-import { estadoCatalogo, type EstadoCatalogo } from '@/lib/catalogo';
+import { MAX_TARJETAS_PDF, estadoCatalogo, type EstadoCatalogo } from '@/lib/catalogo';
 import { DesgloseProducto } from '@/components/costos/DesgloseCosto';
 
-// Catálogo: lo que hay en Stock + lo que venden los proveedores (productos "solo de
-// catálogo", que entran desde las listas importadas). Desde acá se agregan a Stock.
+// Catálogo: lo que le muestro a mis clientes. Lo que hay en Stock + lo que venden los
+// proveedores (productos "solo de catálogo", que entran desde las listas importadas).
+// Acá se busca, se cambian las fotos y se arma el PDF con fotos para mandar por WhatsApp.
+// Precios, nombres y proveedores se manejan desde Stock y las listas; pasar a Stock, desde Stock.
 
 type Item = {
   id: string; codigo: string; nombre: string; categoria: string; imagenUrl: string | null; marca: string | null;
@@ -39,9 +41,8 @@ export default function CatalogoPage() {
   const [categoria, setCategoria] = useState('');
   const [tengo, setTengo] = useState(false);
   const [page, setPage] = useState(1);
-  const [cargarStock, setCargarStock] = useState<Item | null>(null);
-  const [cantidad, setCantidad] = useState('');
-  const [guardando, setGuardando] = useState(false);
+  const [subiendoFoto, setSubiendoFoto] = useState<string | null>(null); // id del producto
+  const [progresoPdf, setProgresoPdf] = useState('');
   const [detalle, setDetalle] = useState<Item | null>(null);
   const [opciones, setOpciones] = useState<OpcionProveedor[] | null>(null);
   const [descargando, setDescargando] = useState<'pdf' | 'xlsx' | null>(null);
@@ -110,29 +111,25 @@ export default function CatalogoPage() {
     setPage(1);
   };
 
-  const confirmarStock = async () => {
-    if (!cargarStock) return;
-    setGuardando(true);
+  // Cambiar la foto de un producto: se sube a Vercel Blob y se guarda en el producto.
+  const cambiarFoto = async (it: Item, archivo: File) => {
+    setSubiendoFoto(it.id);
     try {
-      const r = await fetch('/api/tenant/catalogo', {
-        method: 'POST',
+      const blob = await subirFoto(it.id, archivo);
+      const r = await fetch('/api/tenant/productos', {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ productoId: cargarStock.id, cantidad }),
+        body: JSON.stringify({ id: it.id, imagenUrl: blob.url }),
       });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error);
-      showToast(
-        cargarStock.soloCatalogo
-          ? `${cargarStock.nombre} se agregó a Stock (${d.stockActual.toLocaleString('es-AR')} unidades). Ya se puede vender.`
-          : `Stock de ${cargarStock.nombre}: ${d.stockActual.toLocaleString('es-AR')} unidades.`,
-        'success'
-      );
-      setCargarStock(null);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'No se pudo guardar la foto.');
+      showToast(`Foto de ${it.nombre} actualizada.`, 'success');
+      setDetalle((x) => (x && x.id === it.id ? { ...x, imagenUrl: blob.url } : x));
       await cargar();
     } catch (e) {
-      showToast((e as Error).message || 'No se pudo guardar.', 'error');
+      showToast((e as Error).message || 'No se pudo subir la foto.', 'error');
     } finally {
-      setGuardando(false);
+      setSubiendoFoto(null);
     }
   };
 
@@ -140,7 +137,16 @@ export default function CatalogoPage() {
 
   // Descargar el catálogo (con los filtros de arriba) para mandarlo por WhatsApp.
   const descargar = async (formato: 'pdf' | 'xlsx') => {
+    // Un PDF con miles de fotos no se puede mandar por WhatsApp: se pide achicar el filtro.
+    if (formato === 'pdf' && (datos?.total ?? 0) > MAX_TARJETAS_PDF) {
+      showToast(
+        `Son ${datos!.total.toLocaleString('es-AR')} productos: achicá la búsqueda o elegí una categoría (hasta ${MAX_TARJETAS_PDF}) para armar el PDF con fotos. El Excel no tiene límite.`,
+        'error'
+      );
+      return;
+    }
     setDescargando(formato);
+    setProgresoPdf('');
     try {
       const qs = new URLSearchParams({ vista: 'exportar' });
       if (search.trim()) qs.set('search', search.trim());
@@ -153,13 +159,20 @@ export default function CatalogoPage() {
       if (!d.items.length) throw new Error('No hay productos para descargar con ese filtro.');
       // El filtro va en el título del archivo, sin el nombre del proveedor (es para el cliente).
       const filtro = [categoria, search.trim() && `"${search.trim()}"`, tengo && 'en stock'].filter(Boolean).join(' · ');
-      const { descargarCatalogoPdf, descargarCatalogoExcel } = await import('@/lib/catalogo-descarga');
-      await (formato === 'pdf' ? descargarCatalogoPdf : descargarCatalogoExcel)(d.items, { empresa, filtro: filtro || undefined });
+      const { descargarCatalogoTarjetasPdf, descargarCatalogoExcel } = await import('@/lib/catalogo-descarga');
+      if (formato === 'pdf') {
+        await descargarCatalogoTarjetasPdf(d.items, {
+          empresa, filtro: filtro || undefined, onProgreso: (h, t) => setProgresoPdf(`Fotos ${h} de ${t}`),
+        });
+      } else {
+        await descargarCatalogoExcel(d.items, { empresa, filtro: filtro || undefined });
+      }
       if (d.total > d.items.length) showToast(`Se descargaron los primeros ${d.items.length.toLocaleString('es-AR')} de ${d.total.toLocaleString('es-AR')}. Filtrá por categoría para el resto.`, 'info');
     } catch (e) {
       showToast((e as Error).message || 'No se pudo descargar el catálogo.', 'error');
     } finally {
       setDescargando(null);
+      setProgresoPdf('');
     }
   };
 
@@ -172,13 +185,13 @@ export default function CatalogoPage() {
             <BookOpen size={26} style={{ color: 'var(--primary)' }} /> Catálogo
           </h2>
           <p style={{ color: 'var(--text-muted)' }}>
-            Lo que tenés en Stock y lo que venden tus proveedores (de las listas que importaste), con el precio de venta al día.
+            Lo que le mostrás a tus clientes: lo que tenés y lo que podés conseguir, con el precio al día. Elegí qué mandar con los filtros y descargá el PDF con fotos.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-primary" onClick={() => descargar('pdf')} disabled={!!descargando || !datos?.total}
-            title="Para mandar por WhatsApp: código, descripción, precio en efectivo y con tarjeta. Usa los filtros de abajo.">
-            {descargando === 'pdf' ? <Loader2 size={16} className="spin" /> : <FileDown size={16} />} Descargar PDF
+            title={`Para mandar por WhatsApp: foto, nombre, código, precio en efectivo y con tarjeta, y si está disponible o a pedido. Usa los filtros de abajo (hasta ${MAX_TARJETAS_PDF} productos).`}>
+            {descargando === 'pdf' ? <Loader2 size={16} className="spin" /> : <FileDown size={16} />} {descargando === 'pdf' && progresoPdf ? progresoPdf : 'PDF con fotos'}
           </button>
           <button type="button" className="btn btn-secondary" onClick={() => descargar('xlsx')} disabled={!!descargando || !datos?.total}
             title="El mismo catálogo en Excel. Usa los filtros de abajo.">
@@ -234,7 +247,6 @@ export default function CatalogoPage() {
               items={datos.items}
               conProveedor={!proveedorId}
               onDetalle={(it) => { setOpciones(null); setDetalle(it); }}
-              onStock={(it) => { setCantidad(''); setCargarStock(it); }}
             />
           )}
           <div style={{ display: vista === 'tabla' ? 'none' : 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '0.75rem' }}>
@@ -263,14 +275,7 @@ export default function CatalogoPage() {
                   <span style={{ alignSelf: 'flex-start', fontSize: '0.75rem', fontWeight: 600, padding: '0.15rem 0.5rem', borderRadius: 999, color: ESTADO[est].color, background: ESTADO[est].fondo }}>
                     {ESTADO[est].texto(it.stockActual)}
                   </span>
-                  {est !== 'stock' && (
-                    <button
-                      type="button" className={`btn btn-sm ${est === 'lista' ? 'btn-primary' : 'btn-secondary'}`} style={{ marginTop: 'auto' }}
-                      onClick={() => { setCantidad(''); setCargarStock(it); }}
-                    >
-                      <PackagePlus size={14} /> {est === 'lista' ? 'Agregar a Stock' : 'Cargar stock'}
-                    </button>
-                  )}
+                  <BotonFoto it={it} subiendo={subiendoFoto === it.id} onElegir={(f) => cambiarFoto(it, f)} />
                 </div>
               );
             })}
@@ -283,35 +288,6 @@ export default function CatalogoPage() {
             </div>
           )}
         </>
-      )}
-
-      {/* Agregar a Stock / Cargar stock */}
-      {cargarStock && (
-        <div className="modal-overlay" onClick={() => !guardando && setCargarStock(null)}>
-          <div className="modal-content" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header"><h3>{cargarStock.soloCatalogo ? 'Agregar a Stock' : 'Cargar stock'}</h3></div>
-            <div className="modal-body">
-              <p style={{ marginBottom: '0.75rem' }}><strong>{cargarStock.nombre}</strong> <span style={{ color: 'var(--text-muted)' }}>({cargarStock.codigo})</span></p>
-              <label className="form-label" htmlFor="cantidad-stock">¿Cuántas unidades tenés?</label>
-              <input
-                id="cantidad-stock" className="form-input" inputMode="decimal" placeholder="0" autoFocus
-                value={cantidad} onChange={(e) => setCantidad(e.target.value.replace(/[^\d.,]/g, ''))}
-                onKeyDown={(e) => e.key === 'Enter' && confirmarStock()}
-              />
-              <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>
-                {cargarStock.soloCatalogo
-                  ? 'Pasa a Stock y ya se puede vender. Si todavía no lo tenés, dejalo en 0 y cargá el stock cuando llegue.'
-                  : 'Se suma al stock actual (ingreso por compra).'}
-              </p>
-            </div>
-            <div className="modal-footer">
-              <button type="button" className="btn btn-secondary" onClick={() => setCargarStock(null)} disabled={guardando}>Cancelar</button>
-              <button type="button" className="btn btn-primary" onClick={confirmarStock} disabled={guardando}>
-                {guardando && <Loader2 size={16} className="spin" />} {cargarStock.soloCatalogo ? 'Agregar a Stock' : 'Cargar'}
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {/* Detalle */}
@@ -352,11 +328,7 @@ export default function CatalogoPage() {
               )}
             </div>
             <div className="modal-footer">
-              {estadoCatalogo(detalle) !== 'stock' && (
-                <button type="button" className="btn btn-primary" onClick={() => { setCantidad(''); setCargarStock(detalle); setDetalle(null); }}>
-                  <PackagePlus size={16} /> {detalle.soloCatalogo ? 'Agregar a Stock' : 'Cargar stock'}
-                </button>
-              )}
+              <BotonFoto it={detalle} subiendo={subiendoFoto === detalle.id} onElegir={(f) => cambiarFoto(detalle, f)} />
               <button type="button" className="btn btn-secondary" onClick={() => setDetalle(null)}>Cerrar</button>
             </div>
           </div>
@@ -375,8 +347,8 @@ const plata = (n: number | null | undefined, moneda = 'ARS') =>
  * muestran los que calcula el sistema (en gris). Si el sistema vende a otro precio
  * que el de la lista, se avisa.
  */
-function TablaExcel({ items, conProveedor, onDetalle, onStock }: {
-  items: Item[]; conProveedor: boolean; onDetalle: (it: Item) => void; onStock: (it: Item) => void;
+function TablaExcel({ items, conProveedor, onDetalle }: {
+  items: Item[]; conProveedor: boolean; onDetalle: (it: Item) => void;
 }) {
   const columnas = conProveedor ? 7 : 6;
   return (
@@ -426,13 +398,7 @@ function TablaExcel({ items, conProveedor, onDetalle, onStock }: {
                         : <span style={{ color: 'var(--text-muted)' }} title="Precio con tarjeta que calcula el sistema">{plata(it.precioCredito)}</span>}
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {est === 'stock' ? (
-                      <span style={{ fontSize: '0.75rem', fontWeight: 600, color: ESTADO.stock.color }}>{ESTADO.stock.texto(it.stockActual)}</span>
-                    ) : (
-                      <button type="button" className={`btn btn-sm ${est === 'lista' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => onStock(it)}>
-                        <PackagePlus size={13} /> {est === 'lista' ? 'Agregar' : 'Cargar'}
-                      </button>
-                    )}
+                    <span style={{ fontSize: '0.75rem', fontWeight: 600, color: ESTADO[est].color }}>{ESTADO[est].texto(it.stockActual)}</span>
                   </td>
                 </Fila>
               );
@@ -456,5 +422,33 @@ function Fila({ titulo, columnas, children }: { titulo: string | null; columnas:
       )}
       <tr>{children}</tr>
     </>
+  );
+}
+
+/** Sube la foto a Vercel Blob (directo desde el navegador), con un nombre único por producto. */
+async function subirFoto(productoId: string, archivo: File) {
+  const { upload } = await import('@vercel/blob/client');
+  const ext = (archivo.name.match(/\.([a-zA-Z0-9]+)$/) || [])[1] || 'jpg';
+  return upload(`productos/${productoId}/${Date.now()}.${ext}`, archivo, {
+    access: 'public',
+    handleUploadUrl: '/api/tenant/productos/imagen',
+    clientPayload: JSON.stringify({ productoId }),
+  });
+}
+
+/** "Cambiar foto" / "Agregar foto": elige un archivo de imagen (en el celular, también la cámara). */
+function BotonFoto({ it, subiendo, onElegir }: { it: Item; subiendo: boolean; onElegir: (f: File) => void }) {
+  return (
+    <label className="btn btn-secondary btn-sm" style={{ marginTop: 'auto', cursor: subiendo ? 'wait' : 'pointer', justifyContent: 'center' }}>
+      {subiendo ? <Loader2 size={14} className="spin" /> : <Camera size={14} />} {it.imagenUrl ? 'Cambiar foto' : 'Agregar foto'}
+      <input
+        type="file" accept="image/*" hidden disabled={subiendo} aria-label={`Foto de ${it.nombre}`}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) onElegir(f);
+        }}
+      />
+    </label>
   );
 }

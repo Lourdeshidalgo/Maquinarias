@@ -586,7 +586,8 @@ a:hover {
 /* POS checkout specific layout */
 .pos-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(460px, 520px);
+  /* El carrito es lo que más se usa al cobrar: más ancho que antes */
+  grid-template-columns: minmax(0, 1fr) minmax(460px, 44%);
   gap: 1.5rem;
   align-items: start;
   min-height: calc(100vh - 150px);
@@ -607,8 +608,9 @@ a:hover {
   flex-direction: column;
   position: sticky;
   top: 88px;
-  height: calc(100vh - 110px);
-  max-height: calc(100vh - 110px);
+  /* Entra entero en la pantalla: el total y Cobrar siempre a la vista */
+  height: calc(100vh - 170px);
+  max-height: calc(100vh - 170px);
   box-shadow: 0 18px 45px rgba(30, 64, 175, 0.16);
   min-height: 0;
   overflow: hidden;
@@ -639,7 +641,7 @@ a:hover {
 }
 
 .pos-cart-header {
-  padding: 1.25rem 1.4rem;
+  padding: 0.75rem 1rem;
   border-bottom: 1px solid var(--border-color);
   background: linear-gradient(135deg, #eeedfe 0%, #ffffff 100%);
   display: flex;
@@ -647,14 +649,31 @@ a:hover {
   align-items: center;
 }
 
-.pos-cart-items {
+/* Cuerpo del carrito: se desliza todo junto (productos, forma de pago, opciones) */
+.pos-cart-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 1rem 1.4rem;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  min-height: 96px;
+}
+
+/* Pie con el botón Cobrar: aparte, nunca tapa nada */
+.pos-cart-footer {
+  flex: 0 0 auto;
+  padding: 0.6rem 1rem 0.75rem;
+  background-color: var(--bg-tertiary);
+  border-top: 1px solid var(--border-color);
+}
+
+.pos-cart-items {
+  flex: 1 0 auto;
+  overflow: visible;
+  padding: 0.25rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-height: 84px;
   scrollbar-gutter: stable;
 }
 
@@ -663,19 +682,124 @@ a:hover {
   justify-content: space-between;
   align-items: flex-start;
   gap: 0.75rem;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--bg-tertiary);
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+/* Cantidad: − [n] + con botones grandes (se usa con apuro, a veces en pantalla táctil) */
+.pos-stepper {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-secondary);
+}
+
+.pos-stepper button {
+  width: 38px;
+  border: none;
+  background: var(--bg-tertiary);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.pos-stepper button:disabled {
+  color: var(--text-muted);
+  cursor: default;
+  opacity: 0.5;
+}
+
+.pos-stepper input {
+  width: 58px;
+  border: none;
+  text-align: center;
+  font-size: 1.05rem;
+  font-weight: 700;
+  padding: 0.35rem 0.2rem;
+  background: transparent;
+  -moz-appearance: textfield;
+}
+
+.pos-stepper input::-webkit-outer-spin-button,
+.pos-stepper input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Forma de pago: cuatro botones grandes */
+.pos-pago-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.pos-pago {
+  border: 2px solid var(--border-color);
+  background: var(--bg-secondary);
+  border-radius: var(--radius-md);
+  padding: 0.55rem 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  line-height: 1.15;
+  color: var(--text-main);
+}
+
+.pos-pago span {
+  font-size: 1.15rem;
+}
+
+.pos-pago.activo {
+  border-color: var(--primary);
+  background: var(--primary-light);
+  color: var(--primary-hover);
+}
+
+.pos-pago:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pos-opciones-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 0.15rem 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+}
+
+.pos-opciones {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.6rem 0.7rem;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
 }
 
 .pos-cart-summary {
-  padding: 1rem 1.4rem;
+  padding: 0.75rem 1rem;
   background-color: var(--bg-tertiary);
   border-top: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  max-height: 48vh;
-  overflow-y: auto;
+  gap: 0.5rem;
+  flex: 0 0 auto;
   scrollbar-gutter: stable;
   border-bottom-left-radius: var(--radius-lg);
   border-bottom-right-radius: var(--radius-lg);
@@ -685,10 +809,23 @@ a:hover {
   margin-bottom: 0 !important;
 }
 
+/* Forma de pago y opciones: con su propio scroll, así el botón Cobrar nunca las tapa */
+.pos-cart-summary-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
 .pos-checkout-button {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 58px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 1.1rem !important;
+  font-size: 1.15rem;
   box-shadow: 0 -10px 18px -16px rgba(15, 23, 42, 0.45);
 }
 
@@ -1188,3 +1325,10 @@ a:hover {
   to   { opacity: 1; transform: translateY(0); }
 }
 
+
+/* Despiece: el dibujo arriba de la lista en pantallas chicas */
+@media (max-width: 900px) {
+  .despiece-ficha {
+    grid-template-columns: 1fr !important;
+  }
+}

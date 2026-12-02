@@ -17,6 +17,8 @@ import { cargarCotizaciones, cargarReglasMargen, obtenerConfigCostos } from '@/l
 import { buscarProducto, indicePorOem, requiereConfirmacion } from '@/lib/listas/match';
 import { normalizarCodigo, similitud, tokens, type FilaLista, type MapeoLista } from '@/lib/listas/parseo';
 import { actualizarEnLote } from '@/lib/listas/sql';
+import { tieneModuloMaquinaria } from '@/lib/modulos';
+import { asegurarGrupo, desarmarSiQuedaUna } from '@/lib/stock/grupos';
 
 // Lógica de servidor de la importación de listas de precios:
 //   1. matchearLote()        → recibe filas ya parseadas en el navegador, las cruza con el catálogo
@@ -75,10 +77,11 @@ function valorComparable(
 export async function matchearLote(empresaId: string, importacionId: string, filas: FilaLista[]) {
   const imp = await importacionBorrador(empresaId, importacionId);
   const mapeo = mapeoDe(imp);
-  const [config, cotizacion, bonificacionesBase] = await Promise.all([
+  const [config, cotizacion, bonificacionesBase, conCatalogo] = await Promise.all([
     obtenerConfigCostos(empresaId),
     cotizacionDelProveedor(empresaId, imp.proveedorId),
     bonificacionesBaseDe(empresaId, imp.proveedorId),
+    tieneModuloMaquinaria(empresaId), // Catálogo y Repuestos
   ]);
   const ivaEnCosto = config.ivaEnCosto;
   const alertaSuba = num(config.alertaSubaPct);
@@ -163,8 +166,9 @@ export async function matchearLote(empresaId: string, importacionId: string, fil
     const vinculo = match.vinculo ?? (productoId ? vinculoPorProducto.get(productoId) : undefined);
 
     if (!productoId) {
-      // Los nuevos entran al catálogo por defecto (si hay una sugerencia por descripción se destildan al finalizar).
-      datos.push({ ...base, tipoMatch, estado: 'NUEVO', accion: 'CREAR', seleccionado: true });
+      // Con el módulo de maquinaria los nuevos entran al catálogo por defecto (si hay una sugerencia por
+      // descripción se destildan al finalizar). Sin el módulo vienen destildados, como antes del catálogo.
+      datos.push({ ...base, tipoMatch, estado: 'NUEVO', accion: 'CREAR', seleccionado: conCatalogo });
       continue;
     }
     if (requiereConfirmacion(tipoMatch, !!vinculo)) {
@@ -420,6 +424,7 @@ export async function aplicarImportacion(empresaId: string, importacionId: strin
   const imp = await importacionBorrador(empresaId, importacionId);
   const mapeo = mapeoDe(imp);
   const ctx = await contextoPrecios(empresaId, imp.proveedorId);
+  const conCatalogo = await tieneModuloMaquinaria(empresaId); // Catálogo y Repuestos
   const fecha = imp.fechaVigencia;
   // Precios del Excel tal cual: el precio de venta se pone directo (no queda para aprobar).
   const automatico = ctx.modoPrecio === 'AUTOMATICO' || !!mapeo.talCual;
@@ -435,13 +440,16 @@ export async function aplicarImportacion(empresaId: string, importacionId: strin
     },
     orderBy: { fila: 'asc' },
   });
-  const aAplicar = items.filter((i) => i.accion === 'CREAR' || i.productoId);
+  // VARIANTE (módulo de maquinaria): se crea como producto nuevo en el grupo del producto sugerido
+  // (item.productoId), con su proveedor y su precio, en vez de pisar el costo de ese producto.
+  const seCrea = (i: { accion: string }) => i.accion === 'CREAR' || (i.accion === 'VARIANTE' && conCatalogo);
+  const aAplicar = items.filter((i) => seCrea(i) || (i.productoId && i.accion !== 'VARIANTE'));
   if (!aAplicar.length) throw new ErrorImportacion('No hay filas seleccionadas para aplicar.');
   if (!ctx.cotizacion && aAplicar.some((i) => i.moneda === 'USD')) {
     throw new ErrorImportacion('La lista tiene precios en dólares y no hay cotización cargada para este proveedor. Cargá su dólar (o el general) antes de aplicar.');
   }
 
-  const productoIds = Array.from(new Set(aAplicar.filter((i) => i.accion !== 'CREAR').map((i) => i.productoId as string)));
+  const productoIds = Array.from(new Set(aAplicar.filter((i) => !seCrea(i)).map((i) => i.productoId as string)));
   const [productos, vinculosProveedor, preferidos, codigosEmpresa] = await Promise.all([
     prisma.producto.findMany({ where: { empresaId, id: { in: productoIds }, activo: true } }),
     prisma.proveedorProducto.findMany({ where: { empresaId, proveedorId: imp.proveedorId, productoId: { in: productoIds } } }),
@@ -470,6 +478,7 @@ export async function aplicarImportacion(empresaId: string, importacionId: strin
   const itemsActualizar: Array<Record<string, unknown> & { id: string }> = [];
   let preciosActualizados = 0;
   let creados = 0;
+  const variantes: Array<{ productoId: string; baseId: string }> = [];
 
   const codigoLibre = (codigo: string | null) => {
     const base = (codigo || `PRV-${randomUUID().slice(0, 6)}`).toUpperCase().slice(0, 60);
@@ -496,8 +505,9 @@ export async function aplicarImportacion(empresaId: string, importacionId: strin
       activo: true,
     };
 
-    // Producto nuevo desde la lista.
-    if (item.accion === 'CREAR') {
+    // Producto nuevo desde la lista (o variante nueva de un producto existente).
+    if (seCrea(item)) {
+      if (item.accion === 'VARIANTE' && item.productoId) variantes.push({ productoId: '', baseId: item.productoId });
       const codigoItem = item.codigo?.toUpperCase().slice(0, 60);
       const inactivo = codigoItem ? inactivoPorCodigo.get(codigoItem) : undefined;
       const reactivar = !!inactivo && !reactivados.has(inactivo);
@@ -514,15 +524,16 @@ export async function aplicarImportacion(empresaId: string, importacionId: strin
         productosReactivar.push({
           id,
           data: {
-            activo: true, soloCatalogo: true, nombre, precioCosto: calc.costoNuevo ?? 0, precioVenta: calc.precioNuevo ?? 0,
+            activo: true, soloCatalogo: conCatalogo, nombre, precioCosto: calc.costoNuevo ?? 0, precioVenta: calc.precioNuevo ?? 0,
             costoActualizadoAt: fecha, proveedorId: imp.proveedorId,
             ...(oemItem ? { codigoFabricante: oemItem } : {}),
           },
         });
       } else {
         productosNuevos.push({
-          // Entra al catálogo: no aparece en Stock ni se vende hasta "Agregar a Stock".
-          id, empresaId, proveedorId: imp.proveedorId, codigo: codigoLibre(item.codigo), nombre, soloCatalogo: true,
+          // Con el módulo de maquinaria entra al catálogo: no aparece en Stock ni se vende hasta
+          // "Agregar a Stock". Sin el módulo es un producto normal de Stock con stock 0 (no tiene dónde verlo).
+          id, empresaId, proveedorId: imp.proveedorId, codigo: codigoLibre(item.codigo), nombre, soloCatalogo: conCatalogo,
           categoria: item.rubro || 'General', unidad: 'unidad',
           precioCosto: calc.costoNuevo ?? 0, precioVenta: calc.precioNuevo ?? 0,
           ivaPorcentaje: prod.ivaPorcentaje, stockActual: 0, stockMinimo: 0, costoActualizadoAt: fecha,
@@ -540,6 +551,7 @@ export async function aplicarImportacion(empresaId: string, importacionId: strin
         id: item.id, aplicado: true, productoCreadoId: id, productoId: id, proveedorProductoId: ppId,
         ppAnterior: null, productoAnterior: null,
       });
+      if (item.accion === 'VARIANTE' && item.productoId) variantes[variantes.length - 1].productoId = id;
       creados++;
       continue;
     }
@@ -667,6 +679,16 @@ export async function aplicarImportacion(empresaId: string, importacionId: strin
         await tx.proveedorProducto.deleteMany({ where: { empresaId, proveedorId: imp.proveedorId, productoId: r.id } });
       }
       if (ppNuevos.length) await tx.proveedorProducto.createMany({ data: ppNuevos });
+      // Variantes: cada producto nuevo entra al grupo del producto base (se crea si no tenía).
+      const grupoDeBase = new Map<string, string>();
+      for (const v of variantes) {
+        let grupoId = grupoDeBase.get(v.baseId);
+        if (!grupoId) {
+          grupoId = await asegurarGrupo(tx, empresaId, v.baseId);
+          grupoDeBase.set(v.baseId, grupoId);
+        }
+        await tx.producto.updateMany({ where: { id: v.productoId, empresaId }, data: { grupoId } });
+      }
 
       await actualizarEnLote(
         tx, 'ProveedorProducto',
@@ -700,7 +722,7 @@ export async function aplicarImportacion(empresaId: string, importacionId: strin
       );
 
       // "Marcar como repuestos": los productos de la lista (nuevos y ya existentes) aparecen en Repuestos.
-      if (mapeo.marcarRepuestos) {
+      if (mapeo.marcarRepuestos && conCatalogo) {
         const ids = [...new Set(itemsActualizar.map((i) => i.productoId).filter((x): x is string => typeof x === 'string'))];
         for (let i = 0; i < ids.length; i += 5000) {
           await tx.producto.updateMany({ where: { empresaId, id: { in: ids.slice(i, i + 5000) } }, data: { esRepuesto: true } });
@@ -844,6 +866,11 @@ export async function deshacerImportacion(empresaId: string, importacionId: stri
       if (ppBorrar.length) await tx.proveedorProducto.deleteMany({ where: { empresaId, id: { in: ppBorrar } } });
       if (productosBaja.length) {
         await tx.producto.updateMany({ where: { empresaId, id: { in: productosBaja } }, data: { activo: false } });
+        // Variantes creadas por esta importación: si el grupo queda con una sola, se desarma.
+        const grupos = await tx.producto.findMany({
+          where: { empresaId, id: { in: productosBaja }, grupoId: { not: null } }, select: { grupoId: true }, distinct: ['grupoId'],
+        });
+        for (const g of grupos) if (g.grupoId) await desarmarSiQuedaUna(tx, empresaId, g.grupoId);
       }
       await tx.precioSugerido.updateMany({
         where: { empresaId, importacionId, estado: 'PENDIENTE' },

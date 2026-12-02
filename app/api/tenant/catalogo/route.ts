@@ -1,11 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { getTenantId } from '@/lib/tenant';
+import { getTenantId, getUserId } from '@/lib/tenant';
+import { sumarStock } from '@/lib/stock/movimientos';
 import { filtroBusquedaProducto } from '@/lib/productos-busqueda';
 import { obtenerConfigCostos } from '@/lib/costos-db';
 import { precioCredito } from '@/lib/costos';
 import { cantidadValida } from '@/lib/catalogo';
+import { bloquearSinModuloMaquinaria } from '@/lib/modulos';
 
 const n = (v: { toNumber(): number } | null | undefined) => (v ? v.toNumber() : 0);
 const TAMANO_PAGINA = 24;
@@ -20,6 +22,8 @@ const MAX_EXPORTAR = 30000;
 export async function GET(req: NextRequest) {
   try {
     const empresaId = getTenantId(req);
+    const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+    if (bloqueo) return bloqueo;
     const q = req.nextUrl.searchParams;
     const page = Math.max(1, parseInt(q.get('page') || '1', 10) || 1);
     const exportar = q.get('vista') === 'exportar';
@@ -35,15 +39,16 @@ export async function GET(req: NextRequest) {
     if (proveedorId) where.OR = [{ proveedorId }, { proveedorProductos: { some: { proveedorId, activo: true } } }];
     const categoria = q.get('categoria');
     if (categoria) where.categoria = categoria;
-    if (search) where.AND = filtroBusquedaProducto(search);
+    if (search) where.AND = filtroBusquedaProducto(search, { despiece: true });
 
     const [total, productos, config, proveedores, categorias] = await Promise.all([
       prisma.producto.count({ where }),
       prisma.producto.findMany({
         where,
         select: {
-          id: true, codigo: true, nombre: true, categoria: true, imagenUrl: true, precioVenta: true, stockActual: true,
-          soloCatalogo: true, marca: true, codigoFabricante: true,
+          id: true, codigo: true, nombre: true, categoria: true, imagenUrl: true, precioVenta: true, precioLista: true, stockActual: true,
+          soloCatalogo: true, marca: true, codigoFabricante: true, createdAt: true,
+          grupo: { select: { id: true, nombre: true, imagenUrl: true } }, // variantes: una tarjeta por repuesto en el PDF
           proveedor: { select: { id: true, nombre: true } },
           // El vínculo del proveedor filtrado (o el preferido): su lista y los precios que trae (contado / tarjeta).
           proveedorProductos: {
@@ -77,9 +82,12 @@ export async function GET(req: NextRequest) {
           proveedor: v?.proveedor.nombre ?? p.proveedor?.nombre ?? null,
           cantidadProveedores: p._count.proveedorProductos,
           precioVenta: precio,
+          precioLista: p.precioLista ? n(p.precioLista) : null, // precio de lista propio del producto
           precioCredito: precioCredito(precio, n(config.recargoCredito), config.redondeo),
           stockActual: n(p.stockActual),
           soloCatalogo: p.soloCatalogo,
+          grupo: p.grupo,
+          createdAt: p.createdAt,
           lista: v
             ? {
                 costoLista: n(v.costoLista), moneda: v.moneda,
@@ -103,15 +111,24 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const empresaId = getTenantId(req);
+    const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+    if (bloqueo) return bloqueo;
     const { productoId, cantidad } = await req.json();
     const qty = cantidadValida(cantidad);
     if (qty === null) return NextResponse.json({ error: 'Ingresá una cantidad de 0 o más.' }, { status: 400 });
-    const prod = await prisma.producto.findFirst({ where: { id: String(productoId || ''), empresaId, activo: true }, select: { id: true } });
+    const prod = await prisma.producto.findFirst({
+      where: { id: String(productoId || ''), empresaId, activo: true },
+      select: { id: true, soloCatalogo: true },
+    });
     if (!prod) return NextResponse.json({ error: 'Producto no encontrado.' }, { status: 404 });
-    const actualizado = await prisma.producto.update({
-      where: { id: prod.id },
-      data: { soloCatalogo: false, stockActual: { increment: qty } },
-      select: { id: true, nombre: true, stockActual: true, soloCatalogo: true },
+    const actualizado = await prisma.$transaction(async (tx) => {
+      await sumarStock(
+        tx,
+        { empresaId, productoId: prod.id, tipo: prod.soloCatalogo ? 'PASO_A_STOCK' : 'INGRESO', usuarioId: getUserId(req) },
+        qty,
+        { soloCatalogo: false }
+      );
+      return tx.producto.findUniqueOrThrow({ where: { id: prod.id }, select: { id: true, nombre: true, stockActual: true, soloCatalogo: true } });
     });
     return NextResponse.json({ ...actualizado, stockActual: n(actualizado.stockActual) });
   } catch (error) {

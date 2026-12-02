@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Scale, Loader2, Search, Star } from 'lucide-react';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
-import { useModuloCostos, ModuloCostosInactivo } from '@/components/costos/useModuloCostos';
+import { useModulo, ModuloInactivo } from '@/components/modulos/useModulo';
 import { PuntoSemaforo, type Semaforo } from '@/components/costos/Semaforo';
 import { formatMoney } from '@/lib/format';
 
@@ -15,7 +15,7 @@ type Opcion = {
 type Item = { id: string; codigo: string; nombre: string; categoria: string; precioVenta: number; opciones: Opcion[]; mejorProveedorId: string | null; ahorro: number };
 
 export default function ComparadorPage() {
-  const modulo = useModuloCostos();
+  const modulo = useModulo('costos');
   const { showToast, toastNode } = useToast(5000);
   const { confirm, confirmNode } = useConfirm();
   const [items, setItems] = useState<Item[] | null>(null);
@@ -64,7 +64,7 @@ export default function ComparadorPage() {
   };
 
   if (modulo.cargando) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
-  if (!modulo.activo || !modulo.esDueno) return <ModuloCostosInactivo />;
+  if (!modulo.activo || !modulo.esDueno) return <ModuloInactivo modulo="costos" />;
 
   const visibles = (items ?? []).filter((i) => !soloConviene || i.ahorro > 0);
 

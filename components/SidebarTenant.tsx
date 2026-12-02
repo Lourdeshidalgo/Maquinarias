@@ -70,7 +70,11 @@ export default function SidebarTenant() {
   };
 
   // 8 secciones (las pantallas de cada una se ven como pestañas arriba: ver lib/navegacion.ts).
-  const secciones = seccionesVisibles({ rol: session?.rol, moduloCostos: session?.empresa?.moduloCostos });
+  const secciones = seccionesVisibles({
+    rol: session?.rol,
+    moduloCostos: session?.empresa?.moduloCostos,
+    moduloMaquinaria: session?.empresa?.moduloMaquinaria,
+  });
   const activa = seccionActiva(pathname, secciones);
 
   return (

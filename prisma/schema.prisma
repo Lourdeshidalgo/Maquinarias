@@ -16,6 +16,7 @@ model Empresa {
   estado              String                      @default("PENDIENTE_PAGO") // 'ACTIVO', 'INACTIVO', 'PENDIENTE_PAGO'
   mensajeAviso        String?                     @db.Text // Aviso manual del ROOT que reemplaza al aviso automático de vencimiento
   moduloCostos        Boolean                     @default(false) // Módulo "Costos y listas de proveedores": lo activa el ROOT por empresa
+  moduloMaquinaria    Boolean                     @default(false) // Módulo "Maquinaria y repuestos" (catálogo, repuestos y servicio técnico): lo activa el ROOT por empresa
   servicioNumeroDesde Int? // Servicio técnico: número desde el que sigue la numeración de órdenes (para continuar la del sistema anterior)
   servicioTecnicos    String[]                    @default([]) // Servicio técnico: nombres de los técnicos para elegir en las órdenes
   createdAt           DateTime                    @default(now())
@@ -46,7 +47,10 @@ model Empresa {
   preciosSugeridos      PrecioSugerido[]
 
   // Servicio técnico
-  ordenesServicio OrdenServicio[]
+  ordenesServicio  OrdenServicio[]
+  movimientosStock MovimientoStock[]
+  repuestoGrupos   RepuestoGrupo[]
+  despieces        Despiece[]
 }
 
 model Usuario {
@@ -66,6 +70,7 @@ model Usuario {
   importacionesLista ImportacionLista[]
   cotizaciones       Cotizacion[]
   eventosServicio    OrdenServicioEvento[]
+  movimientosStock   MovimientoStock[]
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
 }
@@ -200,7 +205,8 @@ model Producto {
   precioCosto         Decimal                 @db.Decimal(14, 2)
   costoPackaging      Decimal                 @default(0) @db.Decimal(14, 2) // Costo de packaging/embalaje por unidad
   costoEnvio          Decimal                 @default(0) @db.Decimal(14, 2) // Costo de flete/envío de compra al proveedor por unidad
-  precioVenta         Decimal                 @db.Decimal(14, 2)
+  precioVenta         Decimal                 @db.Decimal(14, 2) // Precio en efectivo (el de siempre)
+  precioLista         Decimal?                @db.Decimal(14, 2) // Precio de lista: tarjeta, transferencia, cuenta corriente. Null = un solo precio
   ivaPorcentaje       Decimal                 @db.Decimal(5, 2)
   stockActual         Decimal                 @db.Decimal(10, 3) // Decimal para gramos
   stockMinimo         Decimal                 @db.Decimal(10, 3)
@@ -214,6 +220,9 @@ model Producto {
   marca               String?
   compatibles         String?                 @db.Text // Equipos o modelos en los que sirve (ej: "Stihl MS 180, MS 250")
   ubicacion           String? // Dónde está en el depósito (estante, cajón)
+  grupoId             String? // Variante de un repuesto (módulo "Maquinaria y repuestos"): el "madre" que agrupa sus versiones
+  grupo               RepuestoGrupo?          @relation(fields: [grupoId], references: [id], onDelete: SetNull)
+  varianteTipo        String? // "Original", "Genérico", "Alternativo" u otro texto libre
   activo              Boolean                 @default(true)
   createdAt           DateTime                @default(now())
   updatedAt           DateTime                @updatedAt
@@ -225,12 +234,33 @@ model Producto {
   historialCostos     HistorialCosto[]
   preciosSugeridos    PrecioSugerido[]
   itemsServicio       OrdenServicioItem[]
+  movimientosStock    MovimientoStock[]
+  despiecesMaquina    Despiece[]              @relation("DespieceMaquina")
+  despieceItems       DespieceItem[]          @relation("DespiecePieza")
 
   @@unique([empresaId, codigo])
   @@index([empresaId, activo]) // listados de productos activos (Stock, POS, reportes)
   @@index([empresaId, proveedorId]) // ranking de productos por proveedor
   @@index([empresaId, esRepuesto])
   @@index([empresaId, soloCatalogo, activo])
+  @@index([empresaId, grupoId])
+}
+
+// Repuesto "madre" (módulo "Maquinaria y repuestos"): agrupa las versiones de un mismo repuesto
+// que se guardan y venden por separado (original, genérico, de otro proveedor). Cada variante es
+// un Producto completo con su stock y su precio.
+model RepuestoGrupo {
+  id        String     @id @default(uuid())
+  empresaId String
+  empresa   Empresa    @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  nombre    String
+  categoria String?
+  imagenUrl String?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  productos Producto[]
+
+  @@index([empresaId])
 }
 
 // Códigos de barra alternativos de un producto (mismo artículo comprado a
@@ -579,7 +609,7 @@ model ImportacionItem {
   variacionPct         Decimal?         @db.Decimal(9, 2)
   estado               String // 'SUBA' | 'BAJA' | 'IGUAL' | 'NUEVO' | 'FALTANTE' | 'ERROR'
   alerta               Boolean          @default(false) // Variación fuera de lo normal: revisar
-  accion               String           @default("APLICAR") // 'APLICAR' | 'CREAR' | 'VINCULAR' | 'IGNORAR'
+  accion               String           @default("APLICAR") // 'APLICAR' | 'CREAR' | 'VINCULAR' | 'VARIANTE' | 'IGNORAR'
   seleccionado         Boolean          @default(true)
   error                String?
   // Estado anterior, guardado al aplicar para poder deshacer la importación
@@ -677,7 +707,8 @@ model OrdenServicio {
   empresaId       String
   empresa         Empresa               @relation(fields: [empresaId], references: [id], onDelete: Cascade)
   numero          Int // Correlativo por empresa (Orden N° 1, 2, 3…)
-  estado          String                @default("RECIBIDO") // RECIBIDO | COTIZADO | ACEPTADO | NO_ACEPTADO | EN_REPARACION | LISTO | ENTREGADO | CANCELADO
+  estado          String                @default("PENDIENTE") // PENDIENTE | ACEPTADO | TERMINADO | NO_ACEPTADO | CANCELADO
+  entregadoAt     DateTime? // Marca de la orden terminada: se entregó (cobrada en el POS o sin cobrar)
   // Cliente: vínculo opcional a Clientes + datos de contacto de la orden
   clienteId       String?
   cliente         Cliente?              @relation(fields: [clienteId], references: [id], onDelete: SetNull)
@@ -731,6 +762,7 @@ model OrdenServicioItem {
   precioUnitario Decimal       @db.Decimal(14, 2) // Con IVA, igual que los precios de venta
   ivaPorcentaje  Decimal       @default(21) @db.Decimal(5, 2)
   posicion       Int           @default(0)
+  aPedir         Boolean       @default(false) // Repuesto "a pedir al proveedor" (sin stock o solo de catálogo): no descuenta stock
 
   @@index([ordenId])
   @@index([productoId])
@@ -750,4 +782,63 @@ model OrdenServicioEvento {
   createdAt      DateTime      @default(now())
 
   @@index([ordenId, createdAt])
+}
+
+// Historia del stock de cada producto: cada cambio de stockActual deja un movimiento en la
+// misma transacción (ver lib/stock/movimientos.ts). Se registra para todas las empresas; la
+// pantalla se ve solo con el módulo "Maquinaria y repuestos".
+model MovimientoStock {
+  id              String   @id @default(uuid())
+  empresaId       String
+  empresa         Empresa  @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  productoId      String
+  producto        Producto @relation(fields: [productoId], references: [id], onDelete: Cascade)
+  fecha           DateTime @default(now())
+  usuarioId       String?
+  usuario         Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  tipo            String // VENTA | ANULACION | SERVICIO_DESCUENTO | SERVICIO_DEVOLUCION | INGRESO | EGRESO | AJUSTE | CORRECCION | ALTA | PASO_A_STOCK
+  cantidad        Decimal  @db.Decimal(10, 3) // Con signo: + entra, − sale
+  stockResultante Decimal  @db.Decimal(10, 3) // Cómo quedó el stock después del movimiento
+  ventaId         String? // Origen (sin FK: el movimiento sobrevive aunque se borre el origen)
+  ordenServicioId String?
+  importacionId   String?
+  detalle         String?
+
+  @@index([empresaId, productoId, fecha])
+}
+
+// Despiece (módulo "Maquinaria y repuestos"): para cada modelo de máquina, la lista de piezas
+// que lleva, para encontrar rápido el repuesto que piden. Charito los carga a mano.
+model Despiece {
+  id         String         @id @default(uuid())
+  empresaId  String
+  empresa    Empresa        @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  marca      String
+  modelo     String
+  productoId String? // La máquina, si se vende en el local
+  producto   Producto?      @relation("DespieceMaquina", fields: [productoId], references: [id], onDelete: SetNull)
+  imagenUrl  String? // Dibujo de la máquina desarmada
+  notas      String?        @db.Text
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+  items      DespieceItem[]
+
+  @@unique([empresaId, marca, modelo])
+  @@index([empresaId])
+}
+
+model DespieceItem {
+  id          String    @id @default(uuid())
+  despieceId  String
+  despiece    Despiece  @relation(fields: [despieceId], references: [id], onDelete: Cascade)
+  posicion    String? // Número de la pieza en el dibujo
+  productoId  String? // Puede no estar vinculado todavía ("No está en Stock")
+  producto    Producto? @relation("DespiecePieza", fields: [productoId], references: [id], onDelete: SetNull)
+  descripcion String
+  cantidad    Decimal   @default(1) @db.Decimal(10, 3)
+  nota        String?
+  orden       Int       @default(0)
+
+  @@index([despieceId, orden])
+  @@index([productoId])
 }

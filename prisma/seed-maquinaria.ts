@@ -122,6 +122,7 @@ async function main() {
       condicionIva: 'Responsable Inscripto',
       estado: 'ACTIVO',
       moduloCostos: true,
+      moduloMaquinaria: true,
       configAfip: {
         create: { cuit: CUIT_DEMO, razonSocial: 'Campo y Jardín Demo', condicionIva: 'Responsable Inscripto', puntoVenta: 1, modo: 'demo' },
       },
@@ -213,11 +214,11 @@ async function main() {
   });
   const ordenes = [
     {
-      numero: 1, estado: 'RECIBIDO', clienteNombre: 'Marta Ibáñez', clienteTelefono: '2914001122', equipoTipo: 'Cortacésped',
+      numero: 1, estado: 'PENDIENTE', clienteNombre: 'Marta Ibáñez', clienteTelefono: '2914001122', equipoTipo: 'Cortacésped',
       equipoMarca: 'Honda', equipoModelo: 'HRX 217', fallaReportada: 'No arranca después del invierno', tecnico: 'Rosario', items: [], dias: 1,
     },
     {
-      numero: 2, estado: 'COTIZADO', clienteNombre: 'Establecimiento La Aurora', clienteTelefono: '2923445566', equipoTipo: 'Tractor',
+      numero: 2, estado: 'PENDIENTE', clienteNombre: 'Establecimiento La Aurora', clienteTelefono: '2923445566', equipoTipo: 'Tractor',
       equipoMarca: 'Agrale', equipoModelo: '5075', equipoSerie: 'CH-558120', equipoHoras: '2.350 hs', tecnico: 'Rosario',
       fallaReportada: 'Service de 250 horas y pierde aceite por el retén delantero', diagnostico: 'Cambio de retén, filtros y aceite',
       items: [repuesto(filtroAceite, 1, 0), repuesto(filtroAire, 1, 1), repuesto(aceite, 1, 2),
@@ -241,9 +242,8 @@ async function main() {
         items: { create: items },
         eventos: {
           create: [
-            { estadoNuevo: 'RECIBIDO', detalle: 'Ingresó el equipo', usuarioId: dueno.id, createdAt: haceDias(dias) },
-            ...(o.estado !== 'RECIBIDO' ? [{ estadoAnterior: 'RECIBIDO', estadoNuevo: 'COTIZADO', usuarioId: dueno.id, createdAt: haceDias(dias - 1) }] : []),
-            ...(aceptada ? [{ estadoAnterior: 'COTIZADO', estadoNuevo: 'ACEPTADO', detalle: 'Se descontaron los repuestos del stock', usuarioId: dueno.id, createdAt: haceDias(dias - 2) }] : []),
+            { estadoNuevo: 'PENDIENTE', detalle: 'Ingresó el equipo', usuarioId: dueno.id, createdAt: haceDias(dias) },
+            ...(aceptada ? [{ estadoAnterior: 'PENDIENTE', estadoNuevo: 'ACEPTADO', detalle: 'Se descontaron los repuestos del stock', usuarioId: dueno.id, createdAt: haceDias(dias - 2) }] : []),
           ],
         },
       },

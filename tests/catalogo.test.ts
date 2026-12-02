@@ -38,3 +38,33 @@ test('nombreArchivoCatalogo: sin acentos ni símbolos', async () => {
   const { nombreArchivoCatalogo } = await import('../lib/catalogo.ts');
   assert.equal(nombreArchivoCatalogo('Molux Maquinarias', new Date(2026, 10, 24), 'pdf', 'Motosierra · "cadena"'), 'Catalogo Molux Maquinarias Motosierra cadena 24-11-2026.pdf');
 });
+
+test('tarjetasParaClientes: un repuesto con variantes es una tarjeta con la que se vende primero (la más vieja con stock)', async () => {
+  const { tarjetasParaClientes } = await import('../lib/catalogo.ts');
+  const grupo = { id: 'g1', nombre: 'Filtro de aire MS 250', imagenUrl: null };
+  const base = { categoria: 'Filtros', marca: null, lista: null, imagenUrl: null, soloCatalogo: false };
+  const r = tarjetasParaClientes([
+    { ...base, codigo: 'F-ORIG', nombre: 'Filtro original', precioVenta: 9000, precioCredito: 9900, stockActual: 2, grupo, imagenUrl: 'https://x/orig.jpg', createdAt: new Date(2026, 10, 9) },
+    { ...base, codigo: 'F-GEN', nombre: 'Filtro genérico', precioVenta: 4000, precioCredito: 4400, stockActual: 0, grupo, createdAt: new Date(2026, 10, 1) },
+    { ...base, codigo: 'F-ALT', nombre: 'Filtro alternativo', precioVenta: 6000, precioCredito: 6600, stockActual: 5, grupo, createdAt: new Date(2026, 10, 3) },
+    { ...base, codigo: 'B1', nombre: 'Bujía', precioVenta: 3000, precioCredito: 3300, stockActual: 0, soloCatalogo: true },
+  ]);
+  assert.equal(r.length, 1);
+  assert.deepEqual(r[0].tarjetas.map((t) => [t.nombre, t.codigo, t.efectivo, t.disponible]), [
+    ['Bujía', 'B1', 3000, false],
+    ['Filtro de aire MS 250', 'F-ALT', 6000, true],
+  ]);
+  // Sin foto del madre: usa la de alguna variante
+  assert.equal(r[0].tarjetas[1].imagenUrl, 'https://x/orig.jpg');
+});
+
+test('tarjetasParaClientes: si ninguna variante hay, la más barata y "A pedido"', async () => {
+  const { tarjetasParaClientes } = await import('../lib/catalogo.ts');
+  const grupo = { id: 'g1', nombre: 'Cadena 3/8', imagenUrl: 'https://x/g.jpg' };
+  const base = { categoria: 'Cadenas', marca: null, lista: null, imagenUrl: null, soloCatalogo: false, grupo };
+  const [g] = tarjetasParaClientes([
+    { ...base, codigo: 'C1', nombre: 'Cadena A', precioVenta: 8000, precioCredito: 8800, stockActual: 0 },
+    { ...base, codigo: 'C2', nombre: 'Cadena B', precioVenta: 7000, precioCredito: 7700, stockActual: 0, soloCatalogo: true },
+  ]);
+  assert.deepEqual(g.tarjetas.map((t) => [t.codigo, t.efectivo, t.disponible, t.imagenUrl]), [['C2', 7000, false, 'https://x/g.jpg']]);
+});

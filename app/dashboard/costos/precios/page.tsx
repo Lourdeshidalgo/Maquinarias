@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Tags, Loader2, Check, X, AlertTriangle } from 'lucide-react';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
-import { useModuloCostos, ModuloCostosInactivo } from '@/components/costos/useModuloCostos';
+import { useModulo, ModuloInactivo } from '@/components/modulos/useModulo';
 import { formatMoney } from '@/lib/format';
 
 type Sugerido = {
@@ -24,7 +24,7 @@ const ORIGEN: Record<string, string> = {
 const NIVEL: Record<string, string> = { PRODUCTO: 'producto', CATEGORIA: 'categoría', PROVEEDOR: 'proveedor', GENERAL: 'general' };
 
 export default function PreciosPage() {
-  const modulo = useModuloCostos();
+  const modulo = useModulo('costos');
   const { showToast, toastNode } = useToast(5000);
   const { confirm, confirmNode } = useConfirm();
   const [tab, setTab] = useState<'BANDEJA' | 'MINIMO'>('BANDEJA');
@@ -130,7 +130,7 @@ export default function PreciosPage() {
   };
 
   if (modulo.cargando) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
-  if (!modulo.activo || !modulo.esDueno) return <ModuloCostosInactivo />;
+  if (!modulo.activo || !modulo.esDueno) return <ModuloInactivo modulo="costos" />;
 
   const todosVisiblesMarcados = visibles.length > 0 && visibles.every((i) => seleccion.has(i.id));
 

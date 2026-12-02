@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Table2, Loader2, Search, TrendingUp, History, Check } from 'lucide-react';
 import { useToast } from '@/components/Toast';
-import { useModuloCostos, ModuloCostosInactivo } from '@/components/costos/useModuloCostos';
+import { useModulo, ModuloInactivo } from '@/components/modulos/useModulo';
 import HistorialCostoModal from '@/components/costos/HistorialCostoModal';
 import { PuntoSemaforo } from '@/components/costos/Semaforo';
 import { formatMoney } from '@/lib/format';
@@ -408,7 +408,7 @@ export default function GrillaCostosPage() {
 
 function Grilla() {
   const sp = useSearchParams();
-  const modulo = useModuloCostos();
+  const modulo = useModulo('costos');
   const { showToast, toastNode } = useToast(4500);
   const [datos, setDatos] = useState<Datos | null>(null);
   const [search, setSearch] = useState('');
@@ -438,7 +438,7 @@ function Grilla() {
   }, [modulo.activo, cargar, search]);
 
   if (modulo.cargando) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
-  if (!modulo.activo || !modulo.esDueno) return <ModuloCostosInactivo />;
+  if (!modulo.activo || !modulo.esDueno) return <ModuloInactivo modulo="costos" />;
 
   const reemplazarFila = (f: Fila, msg: string) => {
     setDatos((d) => (d ? { ...d, filas: d.filas.map((x) => (x.id === f.id ? f : x)) } : d));

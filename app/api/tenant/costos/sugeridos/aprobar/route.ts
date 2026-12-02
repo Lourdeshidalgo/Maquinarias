@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getUserId } from '@/lib/tenant';
 import { rutaModuloCostos } from '@/lib/listas/api';
 import { actualizarEnLote } from '@/lib/listas/sql';
+import { acompanarPrecioLista } from '@/lib/precios-db';
 
 // POST /api/tenant/costos/sugeridos/aprobar
 //   { ids: [...] } | { todos: true }, opcional { precios: { [id]: valor } } para corregir antes de aprobar
@@ -24,6 +25,7 @@ export async function POST(req: NextRequest) {
     });
 
     await prisma.$transaction(async (tx) => {
+      await acompanarPrecioLista(tx, empresaId, filas.map((f) => ({ id: f.sugerido.productoId, precioVenta: f.valor })));
       await actualizarEnLote(
         tx, 'Producto', { precioVenta: 'numeric' },
         filas.map((f) => ({ id: f.sugerido.productoId, precioVenta: f.valor })),

@@ -4,6 +4,9 @@ import { emitirFactura } from '@/lib/afip';
 import { requiereIdentificacion, mensajeIdentificacion } from '@/lib/identificacion';
 import { getTenantId, getUserId } from '@/lib/tenant';
 import { ErrorServicio, lineasParaCobro, marcarEntregadaPorVenta, type LineaCobro } from '@/lib/servicio/ordenes';
+import { bloquearSinModuloMaquinaria, tieneModuloMaquinaria } from '@/lib/modulos';
+import { sumarStock } from '@/lib/stock/movimientos';
+import { precioSegunPago } from '@/lib/precios';
 
 function getBusinessDay(date = new Date()) {
   const day = date.toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
@@ -204,12 +207,15 @@ export async function POST(req: NextRequest) {
     const { clienteId, formaPago, tipoComprobante: manualTipoComprobante, datosFacturacion, descuentoTicket, ordenServicioId } = body;
     let items = body.items;
 
-    // Cobro de una orden de servicio técnico: las líneas salen de la orden (no
-    // del carrito), con los precios del presupuesto. Los repuestos ya se
-    // descontaron del stock al aceptar, así que no se vuelven a descontar.
+    // Cobro de una orden de servicio técnico: las líneas de la orden salen de la orden (no
+    // del carrito), con los precios del presupuesto. Los repuestos ya se descontaron del
+    // stock al aceptar, así que no se vuelven a descontar. Lo que se agregó en el POS
+    // (items del body) se suma después como una venta común.
     let lineasOrden: LineaCobro[] | null = null;
     let senaOrden = 0; // Seña ya cobrada: se factura el total, pero el cliente paga la diferencia
     if (ordenServicioId) {
+      const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+      if (bloqueo) return bloqueo;
       try {
         const cobro = await lineasParaCobro(empresaId, String(ordenServicioId));
         lineasOrden = cobro.lineas;
@@ -218,7 +224,8 @@ export async function POST(req: NextRequest) {
         if (e instanceof ErrorServicio) return NextResponse.json({ error: e.message }, { status: 400 });
         throw e;
       }
-      items = lineasOrden.map((l) => ({ productoId: l.productoId, cantidad: String(l.cantidad), descuentoPorcentaje: 0 }));
+      const extras = Array.isArray(body.items) ? body.items : [];
+      items = [...lineasOrden.map((l) => ({ productoId: l.productoId, cantidad: String(l.cantidad), descuentoPorcentaje: 0 })), ...extras];
     }
 
     if (!clienteId || !formaPago || !items || !Array.isArray(items) || items.length === 0) {
@@ -299,6 +306,22 @@ export async function POST(req: NextRequest) {
 
     // Validate quantities, apply per-item discounts, compute gross totals
     const dbProductsMap = new Map(dbProducts.map((p) => [p.id, p]));
+
+    // Stock pedido por producto (sumando las líneas del mismo producto, ej. distintos talles).
+    // Módulo "Maquinaria y repuestos": el dueño puede forzar la venta de algo que el sistema dice
+    // que no hay (alguien no cargó una compra). Antes de descontar se registra una CORRECCION
+    // que lleva el stock a lo necesario, así nunca queda negativo y el error queda a la vista.
+    const demanda = new Map<string, number>();
+    const forzados = new Set<string>();
+    for (const [idx, item] of (items as { productoId: string; cantidad: string; forzarStock?: boolean }[]).entries()) {
+      const lineaOrden = lineasOrden && idx < lineasOrden.length ? lineasOrden[idx] : null; // después vienen los productos agregados
+      if (lineaOrden && !lineaOrden.descontarStock) continue;
+      demanda.set(item.productoId, (demanda.get(item.productoId) ?? 0) + (parseFloat(item.cantidad) || 0));
+      if (item.forzarStock) forzados.add(item.productoId);
+    }
+    const conMaquinaria = await tieneModuloMaquinaria(empresaId);
+    const puedeForzar = conMaquinaria && forzados.size > 0 && req.headers.get('x-user-rol') === 'OWNER';
+    const correcciones = new Map<string, number>(); // productoId → stock necesario
     const rawItems: {
       productoId: string;
       nombre: string;
@@ -314,7 +337,7 @@ export async function POST(req: NextRequest) {
     for (const [idx, item] of (items as { productoId: string; cantidad: string; talle?: string; descuentoPorcentaje?: string | number }[]).entries()) {
       const prod = dbProductsMap.get(item.productoId);
       if (!prod) continue;
-      const lineaOrden = lineasOrden ? lineasOrden[idx] : null;
+      const lineaOrden = lineasOrden && idx < lineasOrden.length ? lineasOrden[idx] : null; // después vienen los productos agregados
       const descontarStock = lineaOrden ? lineaOrden.descontarStock : true;
       if (prod.soloCatalogo && !lineaOrden) {
         return NextResponse.json(
@@ -330,16 +353,24 @@ export async function POST(req: NextRequest) {
 
       // Check stock limit
       const stock = prod.stockActual.toNumber();
-      if (descontarStock && stock < qty) {
-        return NextResponse.json(
-          { error: `Stock insuficiente para ${prod.nombre}. Disponible: ${stock} ${prod.unidad}.` },
-          { status: 400 }
-        );
+      // Con el módulo se mira el total del producto en el carrito; sin él, como siempre, por línea.
+      const pedido = conMaquinaria ? Math.max(qty, demanda.get(prod.id) ?? 0) : qty;
+      if (descontarStock && stock < pedido) {
+        if (puedeForzar && forzados.has(prod.id)) {
+          correcciones.set(prod.id, pedido);
+        } else {
+          return NextResponse.json(
+            { error: `Stock insuficiente para ${prod.nombre}. Disponible: ${stock} ${prod.unidad}.` },
+            { status: 400 }
+          );
+        }
       }
 
+      // Efectivo: el precio de venta de siempre. Otra forma de pago: el precio de lista, si el producto lo tiene.
+      const precioProducto = precioSegunPago(prod, formaPago);
       const catalogPrecioUnitario = lineaOrden
         ? lineaOrden.precioUnitario // precio del presupuesto de la orden
-        : prod.unidad === 'g' ? prod.precioVenta.toNumber() / 1000 : prod.precioVenta.toNumber();
+        : prod.unidad === 'g' ? precioProducto / 1000 : precioProducto;
       const grossItemTotal = qty * catalogPrecioUnitario;
 
       const itemDescuentoPct = Math.min(100, Math.max(0, parseFloat(String(item.descuentoPorcentaje ?? 0)) || 0));
@@ -558,18 +589,7 @@ export async function POST(req: NextRequest) {
 
     // 10. Perform DB transaction (Save Sale, Deduct Stock, Update CC if needed)
     const result = await prisma.$transaction(async (tx) => {
-      // 10.1 Deduct stock
-      for (const item of invoiceItems) {
-        if (item.descontarStock === false) continue; // ya apartado por la orden de servicio / mano de obra
-        await tx.producto.update({
-          where: { id: item.productoId },
-          data: {
-            stockActual: { decrement: item.cantidad },
-          },
-        });
-      }
-
-      // 10.2 Create Sale record
+      // 10.1 Create Sale record
       const sale = await tx.venta.create({
         data: {
           empresaId,
@@ -606,7 +626,24 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      // 10.3 Update current account if sold on credit
+      // 10.2 Ventas forzadas por el dueño: primero se corrige el stock a lo necesario
+      for (const [productoId, necesario] of correcciones) {
+        const actual = await tx.producto.findUniqueOrThrow({ where: { id: productoId }, select: { stockActual: true } });
+        const falta = necesario - actual.stockActual.toNumber();
+        if (falta > 0) {
+          await sumarStock(
+            tx, { empresaId, productoId, tipo: 'CORRECCION', usuarioId, ventaId: sale.id, detalle: 'Corregido al vender' }, falta
+          );
+        }
+      }
+
+      // 10.3 Descontar el stock (con su movimiento, vinculado a la venta)
+      for (const item of invoiceItems) {
+        if (item.descontarStock === false) continue; // ya apartado por la orden de servicio / mano de obra
+        await sumarStock(tx, { empresaId, productoId: item.productoId, tipo: 'VENTA', usuarioId, ventaId: sale.id }, -item.cantidad);
+      }
+
+      // 10.4 Update current account if sold on credit
       if (formaPago === 'Cuenta Corriente') {
         const clientAfterUpdate = await tx.cliente.update({
           where: { id: cliente.id },
@@ -631,7 +668,7 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      // 10.4 Orden de servicio técnico cobrada: pasa a Entregado y queda vinculada a la venta
+      // 10.5 Orden de servicio técnico cobrada: pasa a Entregado y queda vinculada a la venta
       if (ordenServicioId) {
         await marcarEntregadaPorVenta(
           tx, empresaId, String(ordenServicioId), sale.id, usuarioId,

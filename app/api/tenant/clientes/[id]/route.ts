@@ -3,20 +3,12 @@ import { prisma } from '@/lib/prisma';
 import { getTenantId } from '@/lib/tenant';
 import { ErrorCliente, prepararCliente } from '@/lib/clientes/datos';
 
-// GET /api/tenant/clientes/:id → ficha del cliente con sus últimas órdenes de servicio
+// GET /api/tenant/clientes/:id → ficha del cliente (el historial de compras y servicio está en ./historial)
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const empresaId = getTenantId(req);
     const { id } = await params;
-    const cliente = await prisma.cliente.findFirst({
-      where: { id, empresaId },
-      include: {
-        ordenesServicio: {
-          orderBy: { numero: 'desc' }, take: 20,
-          select: { id: true, numero: true, estado: true, equipoTipo: true, equipoMarca: true, equipoModelo: true, createdAt: true },
-        },
-      },
-    });
+    const cliente = await prisma.cliente.findFirst({ where: { id, empresaId } });
     if (!cliente) return NextResponse.json({ error: 'Cliente no encontrado.' }, { status: 404 });
     return NextResponse.json(cliente);
   } catch (error) {

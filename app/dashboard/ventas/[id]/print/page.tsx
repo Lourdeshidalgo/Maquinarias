@@ -64,6 +64,8 @@ export default function PrintPage({ params }: { params: Promise<{ id: string }> 
   const { items, cliente, empresa } = venta;
   const config = empresa?.configAfip;
   const isFiscal = venta.estado !== 'DEMO' && venta.cae;
+  // Seña de la orden de servicio cobrada con esta venta (no en notas de crédito)
+  const sena = venta.tipoComprobante?.startsWith('Nota de Crédito') ? 0 : Math.min(Number(venta.ordenServicio?.senaMonto ?? 0), Number(venta.total));
 
   // Determine letter box
   let letter = 'X';
@@ -299,6 +301,18 @@ export default function PrintPage({ params }: { params: Promise<{ id: string }> 
             <span>TOTAL:</span>
             <span>${parseFloat(venta.total).toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span>
           </div>
+          {sena > 0 && (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.25rem' }}>
+                <span>Seña recibida{venta.ordenServicio?.senaFormaPago ? ` (${venta.ordenServicio.senaFormaPago})` : ''} · Orden N° {venta.ordenServicio?.numero}:</span>
+                <span>-${sena.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold' }}>
+                <span>SALDO PAGADO:</span>
+                <span>${(Number(venta.total) - sena).toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span>
+              </div>
+            </>
+          )}
           <div style={{ fontSize: '0.75rem', marginTop: '0.5rem', fontStyle: 'italic' }}>
             Forma de Pago: {venta.formaPago}
           </div>
@@ -399,6 +413,18 @@ export default function PrintPage({ params }: { params: Promise<{ id: string }> 
             <span>TOTAL</span>
             <span>${Number(venta.total).toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span>
           </div>
+          {sena > 0 && (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>Seña (Orden N° {venta.ordenServicio?.numero})</span>
+                <span>-${sena.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900 }}>
+                <span>SALDO PAGADO</span>
+                <span>${(Number(venta.total) - sena).toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span>
+              </div>
+            </>
+          )}
           <div style={{ marginTop: '2mm' }}>Pago: {venta.formaPago}</div>
         </div>
 

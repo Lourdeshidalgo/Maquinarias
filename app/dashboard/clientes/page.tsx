@@ -2,16 +2,18 @@
 
 import { useState, useEffect } from 'react';
 import { formatMoney } from '@/lib/format';
-import { Users, Plus, Pencil, DollarSign, ExternalLink, ArrowUpRight, ArrowDownLeft, Filter, Loader2, FileUp, FileDown } from 'lucide-react';
+import { Users, PackageSearch, Plus, Pencil, DollarSign, ExternalLink, ArrowUpRight, ArrowDownLeft, Filter, Loader2, FileUp, FileDown } from 'lucide-react';
 import ImportarClientes from '@/components/clientes/ImportarClientes';
 import FichaCliente from '@/components/clientes/FichaCliente';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 
 // Clientes por página en el listado.
 const PAGE_SIZE = 25;
 
 export default function ClientesPage() {
+  const router = useRouter();
   const [clientes, setClientes] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -197,14 +199,19 @@ export default function ClientesPage() {
         )}
 
         {/* Filter panel */}
-        <div className="card" style={{ marginBottom: '1.5rem', padding: '1rem' }}>
+        <div className="card" style={{ marginBottom: '1.5rem', padding: '1rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
           <input
             type="text"
             className="form-input"
+            style={{ flex: '1 1 320px' }}
             placeholder="🔍 Buscar por nombre, N° de cliente, DNI/CUIT, teléfono o localidad..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          {/* Al revés: a partir de un producto, a quién se le vendió (garantías) */}
+          <Link href="/dashboard/historial-ventas" className="btn btn-secondary" title="Buscá un producto (ej: bujía) y mirá a quién se le vendió, cuándo y cómo pagó">
+            <PackageSearch size={16} /> <span>¿A quién le vendimos…?</span>
+          </Link>
         </div>
 
         {/* Clientes Table */}
@@ -231,7 +238,9 @@ export default function ClientesPage() {
                   const hasDebt = debt > 0;
 
                   return (
-                    <tr key={client.id} style={{ backgroundColor: hasDebt ? '#fdfcf7' : undefined }}>
+                    // Tocar el cliente abre su página con todo lo que pasó con él
+                    <tr key={client.id} onClick={() => router.push(`/dashboard/clientes/${client.id}`)} title="Ver todo lo de este cliente"
+                      style={{ backgroundColor: hasDebt ? '#fdfcf7' : undefined, cursor: 'pointer' }}>
                       <td>
                         {client.tipoDoc === '99' ? (
                           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Sin documento</span>
@@ -243,8 +252,8 @@ export default function ClientesPage() {
                         )}
                         {client.codigo != null && <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Cliente N° {client.codigo}</div>}
                       </td>
-                      <td style={{ fontWeight: 600, cursor: 'pointer' }} onClick={() => selectCliente(client)}>
-                        {client.razonSocial}
+                      <td style={{ fontWeight: 600 }}>
+                        <Link href={`/dashboard/clientes/${client.id}`} onClick={(e) => e.stopPropagation()} style={{ color: 'inherit' }}>{client.razonSocial}</Link>
                       </td>
                       <td>{client.condicionIva}</td>
                       <td style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>

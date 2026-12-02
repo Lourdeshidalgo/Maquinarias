@@ -19,6 +19,8 @@ export async function GET(
       include: {
         cliente: true,
         items: true,
+        // Cobro de una orden de servicio con seña: el comprobante muestra la seña y el saldo pagado
+        ordenServicio: { select: { numero: true, senaMonto: true, senaFormaPago: true } },
         empresa: {
           include: {
             configAfip: true,

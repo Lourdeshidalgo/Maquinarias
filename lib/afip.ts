@@ -1,4 +1,4 @@
-import { getLastVoucher, createVoucher, type VoucherData, type AlicIva, type CbteAsoc, type TaStore } from './afip-direct';
+import { getLastVoucher, createVoucher, ErrorConexionAfip, type VoucherData, type AlicIva, type CbteAsoc, type TaStore } from './afip-direct';
 import { decrypt } from './crypto';
 import { prisma } from './prisma';
 
@@ -276,7 +276,14 @@ export async function emitirFactura(req: InvoiceRequest): Promise<InvoiceResult>
     console.error('AFIP invoice authorization failed:', error);
     const rawMessage = error?.message || 'Error desconocido al conectar con AFIP';
     let mensaje = rawMessage;
-    if (/Computador no autorizado/i.test(rawMessage)) {
+    if (error instanceof ErrorConexionAfip) {
+      mensaje = error.enviado
+        ? 'AFIP cortó la conexión mientras procesaba el pedido. Antes de volver a facturar, revisá en ARCA ' +
+          '("Comprobantes en línea" / "Mis Comprobantes") si el comprobante quedó autorizado.'
+        : 'No se pudo conectar con los servidores de AFIP (' +
+          (error.code || 'sin respuesta') +
+          '). Suele ser una caída temporal de AFIP: el comprobante NO se emitió. Probá de nuevo en unos minutos.';
+    } else if (/Computador no autorizado/i.test(rawMessage)) {
       mensaje =
         'AFIP: el certificado no está autorizado para el servicio "Facturación Electrónica - wsfe". En el entorno de ' +
         (req.modo === 'produccion' ? 'producción (Administrador de Relaciones de Clave Fiscal)' : 'homologación (WSASS)') +

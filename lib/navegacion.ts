@@ -1,4 +1,4 @@
-// Menú del panel: 8 secciones; las pantallas de cada una se ven como pestañas arriba.
+// Menú del panel: hasta 8 secciones (una sección sin pestañas visibles no aparece); las pantallas de cada una se ven como pestañas arriba.
 // Una sola definición para el menú lateral (SidebarTenant) y las pestañas (PestanasSeccion).
 
 export type Pestana = {
@@ -6,6 +6,7 @@ export type Pestana = {
   href: string;
   soloDueno?: boolean;
   requiereCostos?: boolean; // módulo "Costos y listas de proveedores"
+  requiereMaquinaria?: boolean; // módulo "Maquinaria y repuestos" (catálogo, repuestos y servicio técnico)
   activoEn?: string[]; // otras rutas que también cuentan como esta pestaña
 };
 export type Seccion = { nombre: string; icono: string; pestanas: Pestana[] };
@@ -23,14 +24,18 @@ export const SECCIONES: Seccion[] = [
   {
     nombre: 'Productos', icono: 'productos',
     pestanas: [
-      { nombre: 'Catálogo', href: '/dashboard/catalogo' },
+      { nombre: 'Catálogo', href: '/dashboard/catalogo', requiereMaquinaria: true },
       { nombre: 'Stock', href: '/dashboard/productos', activoEn: ['/dashboard/productos-destacados'] },
-      { nombre: 'Repuestos', href: '/dashboard/repuestos' },
+      { nombre: 'Repuestos', href: '/dashboard/repuestos', requiereMaquinaria: true },
+      { nombre: 'Despieces', href: '/dashboard/despieces', requiereMaquinaria: true },
       { nombre: 'Edición rápida de costos', href: '/dashboard/costos/grilla', soloDueno: true, requiereCostos: true },
     ],
   },
-  { nombre: 'Clientes', icono: 'clientes', pestanas: [{ nombre: 'Clientes', href: '/dashboard/clientes', soloDueno: true }] },
-  { nombre: 'Servicio técnico', icono: 'servicio', pestanas: [{ nombre: 'Órdenes de servicio', href: '/dashboard/servicio' }] },
+  {
+    nombre: 'Clientes', icono: 'clientes',
+    pestanas: [{ nombre: 'Clientes', href: '/dashboard/clientes', soloDueno: true, activoEn: ['/dashboard/historial-ventas'] }],
+  },
+  { nombre: 'Servicio técnico', icono: 'servicio', pestanas: [{ nombre: 'Órdenes de servicio', href: '/dashboard/servicio', requiereMaquinaria: true }] },
   {
     nombre: 'Proveedores', icono: 'proveedores',
     pestanas: [
@@ -61,11 +66,20 @@ export const SECCIONES: Seccion[] = [
 ];
 
 /** Secciones con las pestañas que puede ver este usuario; la sección lleva a su primera pestaña. */
-export function seccionesVisibles(u: { rol?: string | null; moduloCostos?: boolean | null }): SeccionVisible[] {
+export function seccionesVisibles(u: {
+  rol?: string | null;
+  moduloCostos?: boolean | null;
+  moduloMaquinaria?: boolean | null;
+}): SeccionVisible[] {
   const dueno = u.rol === 'OWNER';
   return SECCIONES.map((s) => ({
     ...s,
-    pestanas: s.pestanas.filter((p) => (!p.soloDueno || dueno) && (!p.requiereCostos || !!u.moduloCostos)),
+    pestanas: s.pestanas.filter(
+      (p) =>
+        (!p.soloDueno || dueno) &&
+        (!p.requiereCostos || !!u.moduloCostos) &&
+        (!p.requiereMaquinaria || !!u.moduloMaquinaria)
+    ),
   }))
     .filter((s) => s.pestanas.length > 0)
     .map((s) => ({ ...s, href: s.pestanas[0].href }));
