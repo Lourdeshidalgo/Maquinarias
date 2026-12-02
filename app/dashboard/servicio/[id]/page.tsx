@@ -289,7 +289,10 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
 
   const estado = estadoActual(orden?.estado ?? 'PENDIENTE');
   const destinos = transicionesDe(estado, cerrada);
-  const cobrable = !!orden && ESTADOS_COBRABLES.includes(estado) && !cerrada && items.length > 0;
+  // Aceptada o terminada y sin entregar: se cobra en el POS. El botón se ve siempre; sin presupuesto
+  // queda deshabilitado (no hay nada para cobrar) y dice qué falta.
+  const cobrable = !!orden && ESTADOS_COBRABLES.includes(estado) && !cerrada;
+  const sinPresupuesto = items.length === 0;
   const entregableSinCobrar = !!orden && estado === 'TERMINADO' && !cerrada && !(Number(orden.senaMonto) > 0);
   const campo = (k: keyof Datos, etiqueta: string, props: Record<string, unknown> = {}) => (
     <div className="form-group" style={{ margin: 0 }}>
@@ -330,8 +333,8 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
             )}
             {cobrable && (
               <button
-                type="button" className="btn btn-primary" disabled={hayCambios}
-                title={hayCambios ? 'Guardá los cambios antes de cobrar' : undefined}
+                type="button" className="btn btn-primary" disabled={hayCambios || sinPresupuesto}
+                title={sinPresupuesto ? 'Cargá en el presupuesto lo que hay que cobrar (repuestos o mano de obra)' : hayCambios ? 'Guardá los cambios antes de cobrar' : undefined}
                 onClick={() => router.push(`/dashboard/ventas?orden=${id}`)}
               >
                 <ShoppingCart size={16} /> Cobrar en el POS
@@ -363,7 +366,13 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
               Entregar sin cobrar
             </button>
           )}
-          {estado === 'TERMINADO' && !cerrada && <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Para entregar, cobrala en el POS{entregableSinCobrar ? ' (o entregala sin cobrar si no hay nada que cobrar)' : ''}.</span>}
+          {estado === 'TERMINADO' && !cerrada && (
+            <span style={{ fontSize: '0.8rem', color: sinPresupuesto ? '#b45309' : 'var(--text-muted)' }}>
+              {sinPresupuesto
+                ? `Para cobrarla en el POS, cargá en el Presupuesto lo que hay que cobrar (repuestos o mano de obra)${entregableSinCobrar ? ', o entregala sin cobrar' : ''}.`
+                : `Para entregar, cobrala en el POS${entregableSinCobrar ? ' (o entregala sin cobrar si no hay nada que cobrar)' : ''}.`}
+            </span>
+          )}
           {hayCambios && <span style={{ fontSize: '0.8rem', color: '#b45309' }}>Guardá los cambios para poder cambiar el estado.</span>}
         </div>
       )}
