@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ImageOff, Loader2, Plus, Puzzle, Search } from 'lucide-react';
+import { FileText, ImageOff, Loader2, Plus, Puzzle, Search } from 'lucide-react';
 import { useToast } from '@/components/Toast';
+import { esPdf } from '@/lib/despieces/dibujo';
 
 // Despieces (módulo "Maquinaria y repuestos"): para cada modelo de máquina, la lista de piezas
 // que lleva, para encontrar rápido el repuesto que piden.
@@ -93,7 +94,9 @@ export default function DespiecesPage() {
           {items.map((d) => (
             <Link key={d.id} href={`/dashboard/despieces/${d.id}`} className="card" style={{ margin: 0, padding: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.35rem', color: 'inherit', textDecoration: 'none' }}>
               <div style={{ height: 110, borderRadius: 'var(--radius-md)', background: 'var(--bg-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-                {d.imagenUrl
+                {d.imagenUrl && esPdf(d.imagenUrl)
+                  ? <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, color: '#b91c1c', fontSize: '0.75rem', fontWeight: 600 }}><FileText size={30} /> PDF</span>
+                  : d.imagenUrl
                   // eslint-disable-next-line @next/next/no-img-element
                   ? <img src={d.imagenUrl} alt="" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
                   : <ImageOff size={26} style={{ color: 'var(--text-muted)' }} />}

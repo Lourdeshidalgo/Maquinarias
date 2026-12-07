@@ -3,8 +3,9 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowDown, ArrowLeft, ArrowUp, Camera, ImageOff, Link2, Loader2, Plus, Save, ShoppingCart, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Camera, FileText, ImageOff, Link2, Loader2, Plus, Save, ShoppingCart, Trash2 } from 'lucide-react';
 import { useToast } from '@/components/Toast';
+import { esPdf } from '@/lib/despieces/dibujo';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { formatMoney } from '@/lib/format';
 
@@ -185,14 +186,21 @@ export default function FichaDespiecePage({ params }: { params: Promise<{ id: st
         {/* Dibujo */}
         <div className="card" style={{ margin: 0, position: 'sticky', top: 0 }}>
           <div style={{ minHeight: 220, borderRadius: 'var(--radius-md)', background: 'var(--bg-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', marginBottom: '0.5rem' }}>
-            {ficha.imagenUrl
-              // eslint-disable-next-line @next/next/no-img-element
-              ? <a href={ficha.imagenUrl} target="_blank" rel="noreferrer"><img src={ficha.imagenUrl} alt={`Despiece ${ficha.marca} ${ficha.modelo}`} style={{ maxWidth: '100%', display: 'block' }} /></a>
-              : <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: 6 }}><ImageOff size={18} /> Sin dibujo</span>}
+            {ficha.imagenUrl && esPdf(ficha.imagenUrl)
+              ? <iframe src={`${ficha.imagenUrl}#view=FitH`} title={`Despiece ${ficha.marca} ${ficha.modelo}`} style={{ width: '100%', height: '75vh', border: 'none', display: 'block', background: '#fff' }} />
+              : ficha.imagenUrl
+                // eslint-disable-next-line @next/next/no-img-element
+                ? <a href={ficha.imagenUrl} target="_blank" rel="noreferrer"><img src={ficha.imagenUrl} alt={`Despiece ${ficha.marca} ${ficha.modelo}`} style={{ maxWidth: '100%', display: 'block' }} /></a>
+                : <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: 6 }}><ImageOff size={18} /> Sin dibujo</span>}
           </div>
+          {ficha.imagenUrl && esPdf(ficha.imagenUrl) && (
+            <a href={ficha.imagenUrl} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm" style={{ width: '100%', justifyContent: 'center', marginBottom: '0.4rem' }}>
+              <FileText size={14} /> Abrir el PDF en grande
+            </a>
+          )}
           <label className="btn btn-secondary btn-sm" style={{ cursor: subiendo ? 'wait' : 'pointer', width: '100%', justifyContent: 'center' }}>
-            {subiendo ? <Loader2 size={14} className="spin" /> : <Camera size={14} />} {ficha.imagenUrl ? 'Cambiar dibujo' : 'Subir dibujo'}
-            <input type="file" accept="image/*" hidden disabled={subiendo} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) cambiarDibujo(f); }} />
+            {subiendo ? <Loader2 size={14} className="spin" /> : <Camera size={14} />} {ficha.imagenUrl ? 'Cambiar dibujo' : 'Subir dibujo'} <span style={{ fontWeight: 400, opacity: 0.75 }}>(foto o PDF)</span>
+            <input type="file" accept="image/*,application/pdf,.pdf" hidden disabled={subiendo} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) cambiarDibujo(f); }} />
           </label>
         </div>
 
@@ -352,7 +360,7 @@ function BuscarProducto({ onElegir, onCerrar }: { onElegir: (p: ProductoPieza) =
 /** Sube el dibujo a Vercel Blob (directo desde el navegador). */
 async function subirDibujo(despieceId: string, archivo: File) {
   const { upload } = await import('@vercel/blob/client');
-  const ext = (archivo.name.match(/\.([a-zA-Z0-9]+)$/) || [])[1] || 'jpg';
+  const ext = ((archivo.name.match(/\.([a-zA-Z0-9]+)$/) || [])[1] || (archivo.type === 'application/pdf' ? 'pdf' : 'jpg')).toLowerCase();
   return upload(`despieces/${despieceId}/${Date.now()}.${ext}`, archivo, {
     access: 'public',
     handleUploadUrl: '/api/tenant/despieces/imagen',

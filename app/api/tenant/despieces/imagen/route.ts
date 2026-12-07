@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { getTenantId } from '@/lib/tenant';
 import { tieneModuloMaquinaria } from '@/lib/modulos';
 
-// POST /api/tenant/despieces/imagen → token para subir el dibujo de un despiece a Vercel Blob
+// POST /api/tenant/despieces/imagen → token para subir el dibujo (imagen o PDF) de un despiece a Vercel Blob
 // (desde el navegador). Solo con el módulo "Maquinaria y repuestos" y para un despiece de la empresa.
 export async function POST(request: Request): Promise<NextResponse> {
   const body = (await request.json()) as HandleUploadBody;
@@ -25,7 +25,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         if (!d) throw new Error('Despiece no encontrado.');
         return {
           access: 'public',
-          allowedContentTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
+          allowedContentTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'],
+          maximumSizeInBytes: 30 * 1024 * 1024, // 30 MB: alcanza para un PDF de despiece de varias páginas
           tokenPayload: JSON.stringify({ empresaId, despieceId }),
         };
       },
