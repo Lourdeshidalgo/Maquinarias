@@ -160,7 +160,7 @@ export default function OrdenServicioPage({ params }: { params: Promise<{ id: st
           });
           if (!rs.ok) aviso = ` La seña no se registró: ${(await rs.json()).error ?? 'error'}.`;
         }
-        showToast(`Orden N° ${d.numero} creada. Imprimí el comprobante de ingreso para el cliente.${aviso}`, aviso ? 'info' : 'success');
+        showToast(`Orden N° ${d.numero} creada.${d.clienteNuevo ? ` ${datos.clienteNombre.trim()} quedó cargado en Clientes.` : ''} Imprimí el comprobante de ingreso para el cliente.${aviso}`, aviso ? 'info' : 'success');
         router.replace(`/dashboard/servicio/${d.id}`);
         return;
       }

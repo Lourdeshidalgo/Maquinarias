@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { sumarStock } from '@/lib/stock/movimientos';
+import { prepararCliente } from '@/lib/clientes/datos';
 import { ESTADOS_COBRABLES, ESTADOS_CON_STOCK, FORMAS_PAGO_SENA, TIPOS_ORDEN, MODALIDADES, estaEntregada, estadoActual, infoEstado, totalesServicio, transicionesDe, type EstadoServicio } from '@/lib/servicio/estados';
 
 // Lógica de servidor de las órdenes de servicio técnico. Todo filtra por
@@ -164,11 +165,48 @@ async function validarCliente(db: Db, empresaId: string, clienteId: string | nul
   return c.id;
 }
 
+const soloDigitos = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '');
+
+/**
+ * Orden nueva sin cliente elegido de la lista: busca uno ya cargado con el mismo nombre
+ * (y el mismo teléfono, si se cargó) y si no hay, lo da de alta en Clientes.
+ */
+async function clienteParaOrdenNueva(empresaId: string, nombre: string, telefono: string | null) {
+  const tel = soloDigitos(telefono);
+  const mismos = await prisma.cliente.findMany({
+    where: { empresaId, razonSocial: { equals: nombre, mode: 'insensitive' } },
+    select: { id: true, telefono: true, celular: true },
+    take: 50,
+  });
+  const igual = mismos.find((c) => !tel || soloDigitos(c.celular) === tel || soloDigitos(c.telefono) === tel)
+    ?? (tel ? mismos.find((c) => !c.celular && !c.telefono) : undefined);
+  if (igual) return { id: igual.id, nuevo: false };
+  const data = await prepararCliente(empresaId, { razonSocial: nombre, celular: telefono, tipoDoc: '99', condicionIva: 'Consumidor Final' });
+  try {
+    const c = await prisma.cliente.create({ data: { ...data, empresaId, saldoCuentaCorriente: 0 }, select: { id: true } });
+    return { id: c.id, nuevo: true };
+  } catch (e) {
+    // Otro cliente tomó el mismo N° al mismo tiempo: se reintenta una vez con el siguiente.
+    if ((e as { code?: string }).code !== 'P2002') throw e;
+    const otra = await prepararCliente(empresaId, { razonSocial: nombre, celular: telefono, tipoDoc: '99', condicionIva: 'Consumidor Final' });
+    const c = await prisma.cliente.create({ data: { ...otra, empresaId, saldoCuentaCorriente: 0 }, select: { id: true } });
+    return { id: c.id, nuevo: true };
+  }
+}
+
 export async function crearOrden(empresaId: string, usuarioId: string | null, d: DatosOrden) {
   const cabecera = datosCabecera(d);
   if (!cabecera.clienteNombre) throw new ErrorServicio('Indicá el nombre del cliente.');
   if (!cabecera.equipoTipo) throw new ErrorServicio('Indicá qué equipo es (ej: tractor, motosierra).');
   if (!cabecera.fallaReportada) throw new ErrorServicio('Contá la falla que reporta el cliente.');
+
+  // Si no se eligió un cliente de la lista, queda cargado (o vinculado) en Clientes.
+  let clienteNuevo = false;
+  if (!d.clienteId) {
+    const c = await clienteParaOrdenNueva(empresaId, String(cabecera.clienteNombre), (cabecera.clienteTelefono as string | null) ?? null);
+    d = { ...d, clienteId: c.id };
+    clienteNuevo = c.nuevo;
+  }
 
   for (let intento = 0; intento < 3; intento++) {
     try {
@@ -192,7 +230,7 @@ export async function crearOrden(empresaId: string, usuarioId: string | null, d:
             eventos: { create: { estadoNuevo: 'PENDIENTE', detalle: 'Ingresó el equipo', usuarioId } },
           },
         });
-        return orden;
+        return { ...orden, clienteNuevo };
       });
     } catch (e) {
       // Dos órdenes creadas a la vez pueden tomar el mismo número: se reintenta.

@@ -91,6 +91,6 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   return rutaServicio(req, async (empresaId) => {
     const orden = await crearOrden(empresaId, getUserId(req), await req.json());
-    return NextResponse.json({ id: orden.id, numero: orden.numero }, { status: 201 });
+    return NextResponse.json({ id: orden.id, numero: orden.numero, clienteNuevo: orden.clienteNuevo }, { status: 201 });
   });
 }
