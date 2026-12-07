@@ -1,5 +1,8 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { dniDeCuit } from '@/lib/clientes/nombres';
+
+export { dniDeCuit };
 
 // Alta y edición de la ficha de un cliente. Lo usan POST /clientes y PUT /clientes/:id.
 
@@ -18,6 +21,18 @@ const texto = (v: unknown, max: number) => {
   const s = typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim();
   return s ? s.slice(0, max) : null;
 };
+
+/** Filtro del otro tipo de documento de la misma persona: DNI ↔ CUIT. */
+function documentoEquivalente(tipoDoc: string, nroDoc: string): Prisma.ClienteWhereInput {
+  if (tipoDoc === 'DNI') {
+    // CUIT de persona: 20/23/24/27 + DNI con 8 cifras + dígito verificador
+    const dni8 = nroDoc.padStart(8, '0');
+    const cuits = ['20', '23', '24', '27'].flatMap((p) => Array.from({ length: 10 }, (_, v) => `${p}${dni8}${v}`));
+    return { tipoDoc: 'CUIT', nroDoc: { in: cuits } };
+  }
+  const dni = dniDeCuit(nroDoc);
+  return dni ? { tipoDoc: 'DNI', nroDoc: { in: [dni, dni.padStart(8, '0')] } } : { id: '__ninguno__' };
+}
 
 const esGenerico = (c: { tipoDoc: string; nroDoc: string }) => c.tipoDoc === '99' && c.nroDoc === '0';
 
@@ -58,6 +73,12 @@ export async function prepararCliente(empresaId: string, d: DatosCliente, actual
   if (tipoDoc !== '99') {
     const otro = await prisma.cliente.findFirst({ where: { empresaId, tipoDoc, nroDoc, ...(actual ? { NOT: { id: actual.id } } : {}) }, select: { razonSocial: true } });
     if (otro) throw new ErrorCliente(`El ${tipoDoc} ${nroDoc} ya está cargado en ${otro.razonSocial}.`);
+    // La misma persona con DNI y con CUIT (el CUIT lleva el DNI en el medio)
+    const mismo = await prisma.cliente.findFirst({
+      where: { empresaId, ...documentoEquivalente(tipoDoc, nroDoc), ...(actual ? { NOT: { id: actual.id } } : {}) },
+      select: { razonSocial: true, tipoDoc: true, nroDoc: true },
+    });
+    if (mismo) throw new ErrorCliente(`Ese cliente ya está cargado: ${mismo.razonSocial} (${mismo.tipoDoc} ${mismo.nroDoc}).`);
   } else if (!actual || actual.tipoDoc !== '99') {
     const choca = await prisma.cliente.findFirst({ where: { empresaId, tipoDoc: '99', nroDoc }, select: { id: true } });
     if (choca) nroDoc = `S${Date.now()}`;

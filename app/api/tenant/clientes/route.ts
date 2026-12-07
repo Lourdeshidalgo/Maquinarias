@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getTenantId } from '@/lib/tenant';
 import { ErrorCliente, prepararCliente } from '@/lib/clientes/datos';
+import { buscarClientes } from '@/lib/clientes/busqueda';
 
 export async function GET(req: NextRequest) {
   try {
@@ -29,30 +30,26 @@ export async function GET(req: NextRequest) {
     const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get('pageSize') || '25', 10) || 25));
     const search = (searchParams.get('search') || '').trim();
 
-    const where: any = { empresaId };
+    // Con texto: busca por palabras en cualquier orden, DNI/CUIT, teléfono y N° de cliente
+    let total: number;
+    let clientes;
     if (search) {
-      const numero = /^\d{1,9}$/.test(search) ? parseInt(search, 10) : null;
-      where.OR = [
-        { razonSocial: { contains: search, mode: 'insensitive' } },
-        { nroDoc: { contains: search } },
-        { email: { contains: search, mode: 'insensitive' } },
-        { telefono: { contains: search } },
-        { celular: { contains: search } },
-        { localidad: { contains: search, mode: 'insensitive' } },
-        { notas: { contains: search, mode: 'insensitive' } },
-        ...(numero !== null ? [{ codigo: numero }] : []),
-      ];
+      const r = await buscarClientes(empresaId, search, { skip: (page - 1) * pageSize, take: pageSize });
+      total = r.total;
+      const encontrados = await prisma.cliente.findMany({ where: { empresaId, id: { in: r.ids } } });
+      const orden = new Map(r.ids.map((id, i) => [id, i]));
+      clientes = encontrados.sort((a, b) => (orden.get(a.id) ?? 0) - (orden.get(b.id) ?? 0));
+    } else {
+      [total, clientes] = await Promise.all([
+        prisma.cliente.count({ where: { empresaId } }),
+        prisma.cliente.findMany({
+          where: { empresaId },
+          orderBy: { razonSocial: 'asc' },
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        }),
+      ]);
     }
-
-    const [total, clientes] = await Promise.all([
-      prisma.cliente.count({ where }),
-      prisma.cliente.findMany({
-        where,
-        orderBy: { razonSocial: 'asc' },
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-      }),
-    ]);
 
     return NextResponse.json({
       items: clientes,

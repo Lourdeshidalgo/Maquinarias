@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { sumarStock } from '@/lib/stock/movimientos';
 import { prepararCliente } from '@/lib/clientes/datos';
+import { buscarClientes, mismoNombre } from '@/lib/clientes/busqueda';
 import { ESTADOS_COBRABLES, ESTADOS_CON_STOCK, FORMAS_PAGO_SENA, TIPOS_ORDEN, MODALIDADES, estaEntregada, estadoActual, infoEstado, totalesServicio, transicionesDe, type EstadoServicio } from '@/lib/servicio/estados';
 
 // Lógica de servidor de las órdenes de servicio técnico. Todo filtra por
@@ -168,16 +169,17 @@ async function validarCliente(db: Db, empresaId: string, clienteId: string | nul
 const soloDigitos = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '');
 
 /**
- * Orden nueva sin cliente elegido de la lista: busca uno ya cargado con el mismo nombre
+ * Orden nueva sin cliente elegido de la lista: busca uno ya cargado con el mismo nombre, en cualquier orden,
  * (y el mismo teléfono, si se cargó) y si no hay, lo da de alta en Clientes.
  */
 async function clienteParaOrdenNueva(empresaId: string, nombre: string, telefono: string | null) {
   const tel = soloDigitos(telefono);
-  const mismos = await prisma.cliente.findMany({
-    where: { empresaId, razonSocial: { equals: nombre, mode: 'insensitive' } },
-    select: { id: true, telefono: true, celular: true },
-    take: 50,
-  });
+  // Mismo nombre aunque esté escrito en otro orden o sin acentos ("Pérez Juan" = "juan perez")
+  const { ids } = await buscarClientes(empresaId, nombre, { skip: 0, take: 50 });
+  const mismos = ids.length
+    ? (await prisma.cliente.findMany({ where: { empresaId, id: { in: ids } }, select: { id: true, razonSocial: true, telefono: true, celular: true } }))
+        .filter((c) => mismoNombre(c.razonSocial, nombre))
+    : [];
   const igual = mismos.find((c) => !tel || soloDigitos(c.celular) === tel || soloDigitos(c.telefono) === tel)
     ?? (tel ? mismos.find((c) => !c.celular && !c.telefono) : undefined);
   if (igual) return { id: igual.id, nuevo: false };
