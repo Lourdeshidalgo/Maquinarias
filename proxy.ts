@@ -66,6 +66,7 @@ export async function proxy(req: NextRequest) {
         pathname.startsWith('/dashboard/egresos') ||
         pathname.startsWith('/dashboard/productos') ||
         pathname.startsWith('/dashboard/repuestos') ||
+        pathname.startsWith('/dashboard/maquinas') ||
         pathname.startsWith('/dashboard/catalogo') ||
         pathname.startsWith('/dashboard/servicio'); // técnicos
 

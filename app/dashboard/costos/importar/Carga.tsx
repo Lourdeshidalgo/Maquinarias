@@ -46,10 +46,13 @@ function tipoArchivo(nombre: string): 'xlsx' | 'xls' | 'csv' | 'pdf' | null {
 // y se usan los precios del Excel tal cual (precio de lista, efectivo y tarjeta).
 // conCatalogo: la empresa tiene el módulo "Maquinaria y repuestos" (Catálogo y Repuestos). Sin él no se
 // puede marcar la lista como repuestos (tampoco desde una plantilla guardada).
-export default function Carga({ empresaId, modo, conCatalogo }: { empresaId: string | null; modo?: 'repuestos'; conCatalogo: boolean }) {
+export default function Carga({ empresaId, modo, conCatalogo }: { empresaId: string | null; modo?: 'repuestos' | 'maquinas'; conCatalogo: boolean }) {
   const esRepuestos = modo === 'repuestos';
+  const esMaquinas = modo === 'maquinas';
   const forzar = (m: MapeoLista): MapeoLista =>
-    esRepuestos ? { ...m, marcarRepuestos: true, talCual: true } : conCatalogo ? m : { ...m, marcarRepuestos: false };
+    esRepuestos ? { ...m, marcarRepuestos: true, talCual: true }
+      : esMaquinas ? { ...m, marcarMaquinas: true, talCual: true }
+      : conCatalogo ? m : { ...m, marcarRepuestos: false, marcarMaquinas: false };
   const router = useRouter();
   const { showToast, toastNode } = useToast(5000);
 
@@ -67,7 +70,7 @@ export default function Carga({ empresaId, modo, conCatalogo }: { empresaId: str
   // Hojas con varias tablas lado a lado que se unieron en una sola (ej. DIBRA)
   const [unidas, setUnidas] = useState<Record<string, Omit<TablaUnida, 'filas'>>>({});
 
-  const [mapeo, setMapeo] = useState<MapeoLista>(() => (modo === 'repuestos' ? { ...mapeoVacio(), marcarRepuestos: true, talCual: true } : mapeoVacio()));
+  const [mapeo, setMapeo] = useState<MapeoLista>(() => forzar(mapeoVacio()));
   const [usaPlantilla, setUsaPlantilla] = useState(false);
   const [paso, setPaso] = useState<Paso>('archivo');
   const [progreso, setProgreso] = useState({ enviadas: 0, total: 0, etapa: '' });
@@ -349,7 +352,7 @@ export default function Carga({ empresaId, modo, conCatalogo }: { empresaId: str
       const fin = await fetch(`/api/tenant/listas/importaciones/${creada.id}/finalizar`, { method: 'POST' });
       if (!fin.ok) throw new Error((await fin.json()).error || 'Error al finalizar.');
 
-      router.replace(`${esRepuestos ? '/dashboard/repuestos/importar' : '/dashboard/costos/importar'}?id=${creada.id}`);
+      router.replace(`${esRepuestos ? '/dashboard/repuestos/importar' : esMaquinas ? '/dashboard/maquinas/importar' : '/dashboard/costos/importar'}?id=${creada.id}`);
     } catch (e) {
       setError((e as Error).message);
       setPaso(esCatalogo ? 'pdf' : 'mapeo');
@@ -399,7 +402,7 @@ export default function Carga({ empresaId, modo, conCatalogo }: { empresaId: str
       {/* Paso 1: proveedor, fecha y archivo */}
       <div className="card" style={{ marginBottom: '1.25rem' }}>
         <h3 style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <span className="badge badge-info">1</span> {esRepuestos ? 'Lista de repuestos (Excel)' : 'Lista del proveedor'}
+          <span className="badge badge-info">1</span> {esRepuestos ? 'Lista de repuestos (Excel)' : esMaquinas ? 'Lista de máquinas (Excel)' : 'Lista del proveedor'}
         </h3>
         <div className="form-row">
           <div className="form-group">
@@ -656,6 +659,12 @@ function AjustesLista({
         <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', alignSelf: 'end', paddingBottom: '0.6rem' }}>
           <input type="checkbox" checked={!!mapeo.marcarRepuestos} onChange={(e) => setMapeo((m) => ({ ...m, marcarRepuestos: e.target.checked }))} />
           <span>Marcar como repuestos (aparecen en la pantalla Repuestos)</span>
+        </label>
+      )}
+      {conCatalogo && (
+        <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', alignSelf: 'end', paddingBottom: '0.6rem' }}>
+          <input type="checkbox" checked={!!mapeo.marcarMaquinas} onChange={(e) => setMapeo((m) => ({ ...m, marcarMaquinas: e.target.checked }))} />
+          <span>Marcar como máquinas (aparecen en la pantalla Máquinas)</span>
         </label>
       )}
     </div>

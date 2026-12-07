@@ -27,6 +27,7 @@ export const SECCIONES: Seccion[] = [
       { nombre: 'Catálogo', href: '/dashboard/catalogo', requiereMaquinaria: true },
       { nombre: 'Stock', href: '/dashboard/productos', activoEn: ['/dashboard/productos-destacados'] },
       { nombre: 'Repuestos', href: '/dashboard/repuestos', requiereMaquinaria: true },
+      { nombre: 'Máquinas', href: '/dashboard/maquinas', requiereMaquinaria: true },
       { nombre: 'Despieces', href: '/dashboard/despieces', requiereMaquinaria: true },
       { nombre: 'Edición rápida de costos', href: '/dashboard/costos/grilla', soloDueno: true, requiereCostos: true },
     ],

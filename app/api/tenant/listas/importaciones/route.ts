@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
 
     // Lista marcada como repuestos (desde la pantalla Repuestos o con "Marcar como repuestos"):
     // necesita también el módulo "Maquinaria y repuestos".
-    if (mapeo?.marcarRepuestos) {
+    if (mapeo?.marcarRepuestos || mapeo?.marcarMaquinas) {
       const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
       if (bloqueo) return bloqueo;
     }

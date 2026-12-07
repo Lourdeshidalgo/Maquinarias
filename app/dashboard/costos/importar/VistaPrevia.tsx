@@ -49,8 +49,9 @@ const ESTADO_BADGE: Record<string, { clase: string; texto: string }> = {
 
 // conCatalogo: la empresa tiene el módulo "Maquinaria y repuestos". Sin él los nuevos se crean en Stock
 // (no en el Catálogo) y al terminar se vuelve al historial de importaciones.
-export default function VistaPrevia({ id, modo, conCatalogo }: { id: string; modo?: 'repuestos'; conCatalogo: boolean }) {
+export default function VistaPrevia({ id, modo, conCatalogo }: { id: string; modo?: 'repuestos' | 'maquinas'; conCatalogo: boolean }) {
   const esRepuestos = modo === 'repuestos';
+  const esMaquinas = modo === 'maquinas';
   const router = useRouter();
   const { showToast, toastNode } = useToast(5000);
   const { confirm, confirmNode } = useConfirm();
@@ -122,7 +123,7 @@ export default function VistaPrevia({ id, modo, conCatalogo }: { id: string; mod
       const partes = [`${d.costosActualizados} costos actualizados`];
       if (d.creados) {
         partes.push(
-          esRepuestos ? `${d.creados} repuestos nuevos` : conCatalogo ? `${d.creados} productos nuevos en el Catálogo` : `${d.creados} productos creados`
+          esRepuestos ? `${d.creados} repuestos nuevos` : esMaquinas ? `${d.creados} máquinas nuevas` : conCatalogo ? `${d.creados} productos nuevos en el Catálogo` : `${d.creados} productos creados`
         );
       }
       if (d.preciosActualizados) partes.push(`${d.preciosActualizados} precios de venta actualizados`);
@@ -131,6 +132,8 @@ export default function VistaPrevia({ id, modo, conCatalogo }: { id: string; mod
       // Si entraron productos nuevos se va al Catálogo para verlos (solo con el módulo); si no, al historial.
       const destino = esRepuestos
         ? '/dashboard/repuestos'
+        : esMaquinas
+        ? '/dashboard/maquinas'
         : conCatalogo && d.creados
         ? '/dashboard/catalogo'
         : '/dashboard/costos/importaciones';
@@ -150,7 +153,7 @@ export default function VistaPrevia({ id, modo, conCatalogo }: { id: string; mod
     });
     if (!ok) return;
     const r = await fetch(`/api/tenant/listas/importaciones/${id}`, { method: 'DELETE' });
-    if (r.ok) router.push(esRepuestos ? '/dashboard/repuestos/importar' : '/dashboard/costos/importar');
+    if (r.ok) router.push(esRepuestos ? '/dashboard/repuestos/importar' : esMaquinas ? '/dashboard/maquinas/importar' : '/dashboard/costos/importar');
     else showToast((await r.json()).error || 'No se pudo descartar.', 'error');
   };
 

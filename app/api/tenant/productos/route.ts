@@ -167,6 +167,14 @@ export async function GET(req: NextRequest) {
       where.esRepuesto = true;
       delete where.soloCatalogo;
     }
+    // Máquinas: igual que Repuestos, con los productos marcados como máquina.
+    const maquinas = searchParams.get('maquinas') === '1';
+    if (maquinas) {
+      const bloqueo = await bloquearSinModuloMaquinaria(empresaId);
+      if (bloqueo) return bloqueo;
+      where.esMaquina = true;
+      delete where.soloCatalogo;
+    }
     if (search) where.AND = filtroBusquedaProducto(search);
 
     const [total, productos] = await Promise.all([
@@ -180,8 +188,9 @@ export async function GET(req: NextRequest) {
       }),
     ]);
 
+    const items = await conDatosDeCostos(empresaId, productos);
     return NextResponse.json({
-      items: await conDatosDeCostos(empresaId, productos),
+      items: maquinas ? await conDespiece(empresaId, items as { id: string }[]) : items,
       total,
       page,
       pageSize,
@@ -267,6 +276,23 @@ async function listarStockMaquinaria(empresaId: string, o: { page: number; pageS
   return { filas, items, total: r.total, page: o.page, pageSize: o.pageSize, totalPages: r.totalPages };
 }
 
+/**
+ * Máquinas: el despiece de cada una, si hay. Vale el vinculado a la máquina o, si no, el de la
+ * misma marca y modelo (el modelo es el N° de parte / modelo cargado en la máquina).
+ */
+async function conDespiece<T extends { id: string }>(empresaId: string, items: T[]) {
+  if (!items.length) return items;
+  const despieces = await prisma.despiece.findMany({ where: { empresaId }, select: { id: true, marca: true, modelo: true, productoId: true } });
+  const clave = (marca: unknown, modelo: unknown) => `${String(marca ?? '').trim().toLowerCase()}|${String(modelo ?? '').trim().toLowerCase()}`;
+  const porProducto = new Map(despieces.filter((d) => d.productoId).map((d) => [d.productoId as string, d.id]));
+  const porModelo = new Map(despieces.map((d) => [clave(d.marca, d.modelo), d.id]));
+  return items.map((p) => {
+    const x = p as T & { marca?: string | null; codigoFabricante?: string | null };
+    const despieceId = porProducto.get(p.id) ?? (x.codigoFabricante ? porModelo.get(clave(x.marca, x.codigoFabricante)) : undefined) ?? null;
+    return { ...p, despieceId };
+  });
+}
+
 // Datos propios de un repuesto (catálogo de Repuestos). Solo incluye los campos que vinieron.
 function datosRepuesto(body: Record<string, unknown>) {
   const t = (v: unknown, max: number) => {
@@ -275,6 +301,7 @@ function datosRepuesto(body: Record<string, unknown>) {
   };
   const d: Record<string, unknown> = {};
   if (body.esRepuesto !== undefined) d.esRepuesto = !!body.esRepuesto;
+  if (body.esMaquina !== undefined) d.esMaquina = !!body.esMaquina;
   if (body.codigoFabricante !== undefined) d.codigoFabricante = t(body.codigoFabricante, 100);
   if (body.marca !== undefined) d.marca = t(body.marca, 100);
   if (body.compatibles !== undefined) d.compatibles = t(body.compatibles, 2000);

@@ -49,6 +49,7 @@ function mapeoDe(imp: { mapeo: Prisma.JsonValue }): MapeoLista {
     bonificacionGeneral: m.bonificacionGeneral,
     ivaProductosNuevos: m.ivaProductosNuevos ?? 21,
     marcarRepuestos: m.marcarRepuestos ?? false,
+    marcarMaquinas: m.marcarMaquinas ?? false,
     talCual: m.talCual ?? false,
     hoja: m.hoja,
   };
@@ -722,10 +723,12 @@ export async function aplicarImportacion(empresaId: string, importacionId: strin
       );
 
       // "Marcar como repuestos": los productos de la lista (nuevos y ya existentes) aparecen en Repuestos.
-      if (mapeo.marcarRepuestos && conCatalogo) {
+      // "Marcar como máquinas": igual, para la pantalla Máquinas.
+      if ((mapeo.marcarRepuestos || mapeo.marcarMaquinas) && conCatalogo) {
         const ids = [...new Set(itemsActualizar.map((i) => i.productoId).filter((x): x is string => typeof x === 'string'))];
+        const marca = { ...(mapeo.marcarRepuestos ? { esRepuesto: true } : {}), ...(mapeo.marcarMaquinas ? { esMaquina: true } : {}) };
         for (let i = 0; i < ids.length; i += 5000) {
-          await tx.producto.updateMany({ where: { empresaId, id: { in: ids.slice(i, i + 5000) } }, data: { esRepuesto: true } });
+          await tx.producto.updateMany({ where: { empresaId, id: { in: ids.slice(i, i + 5000) } }, data: marca });
         }
       }
 

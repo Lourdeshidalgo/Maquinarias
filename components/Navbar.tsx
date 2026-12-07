@@ -21,6 +21,8 @@ const PAGE_TITLES: Record<string, string> = {
   '/dashboard/servicio': 'Servicio técnico',
   '/dashboard/repuestos': 'Repuestos',
   '/dashboard/repuestos/importar': 'Cargar repuestos desde Excel',
+  '/dashboard/maquinas': 'Máquinas',
+  '/dashboard/maquinas/importar': 'Cargar máquinas desde Excel',
   '/dashboard/catalogo': 'Catálogo',
   '/dashboard/despieces': 'Despieces',
   '/dashboard/costos/importar': 'Importar lista de precios',
