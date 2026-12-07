@@ -193,50 +193,51 @@ model ProductoDestacado {
 }
 
 model Producto {
-  id                  String                  @id @default(uuid())
-  empresaId           String
-  empresa             Empresa                 @relation(fields: [empresaId], references: [id], onDelete: Cascade)
-  proveedorId         String? // Proveedor asociado (opcional: producto puede no tener proveedor registrado)
-  proveedor           Proveedor?              @relation(fields: [proveedorId], references: [id])
-  codigo              String
-  nombre              String
-  categoria           String
-  unidad              String // 'kg', 'g', 'unidad'
-  precioCosto         Decimal                 @db.Decimal(14, 2)
-  costoPackaging      Decimal                 @default(0) @db.Decimal(14, 2) // Costo de packaging/embalaje por unidad
-  costoEnvio          Decimal                 @default(0) @db.Decimal(14, 2) // Costo de flete/envío de compra al proveedor por unidad
-  precioVenta         Decimal                 @db.Decimal(14, 2) // Precio en efectivo (el de siempre)
-  precioLista         Decimal?                @db.Decimal(14, 2) // Precio de lista: tarjeta, transferencia, cuenta corriente. Null = un solo precio
-  ivaPorcentaje       Decimal                 @db.Decimal(5, 2)
-  stockActual         Decimal                 @db.Decimal(10, 3) // Decimal para gramos
-  stockMinimo         Decimal                 @db.Decimal(10, 3)
-  imagenUrl           String? // URL pública de la imagen en Vercel Blob
-  talles              String[] // Talles disponibles del producto (ej: ['36','38','40'] o ['S','M','L'])
-  costoActualizadoAt  DateTime                @default(now()) // Última vez que cambió el costo (semáforo de costos desactualizados)
-  margenPorcentaje    Decimal?                @db.Decimal(7, 2) // Recargo propio del producto sobre el costo real; si es null se usa la regla de categoría/proveedor/empresa
-  esRepuesto          Boolean                 @default(false) // Aparece en el catálogo de Repuestos
-  soloCatalogo        Boolean                 @default(false) // Solo en el catálogo (viene de una lista de proveedor): no está en Stock ni se vende hasta agregarlo
-  codigoFabricante    String? // Código / N° de parte del fabricante
-  marca               String?
-  compatibles         String?                 @db.Text // Equipos o modelos en los que sirve (ej: "Stihl MS 180, MS 250")
-  ubicacion           String? // Dónde está en el depósito (estante, cajón)
-  grupoId             String? // Variante de un repuesto (módulo "Maquinaria y repuestos"): el "madre" que agrupa sus versiones
-  grupo               RepuestoGrupo?          @relation(fields: [grupoId], references: [id], onDelete: SetNull)
-  varianteTipo        String? // "Original", "Genérico", "Alternativo" u otro texto libre
-  activo              Boolean                 @default(true)
-  createdAt           DateTime                @default(now())
-  updatedAt           DateTime                @updatedAt
-  ventaItems          VentaItem[]
-  codigos             ProductoCodigo[]
-  productosDestacados ProductoDestacado[]
-  costoAsignaciones   EgresoCostoAsignacion[]
-  proveedorProductos  ProveedorProducto[]
-  historialCostos     HistorialCosto[]
-  preciosSugeridos    PrecioSugerido[]
-  itemsServicio       OrdenServicioItem[]
-  movimientosStock    MovimientoStock[]
-  despiecesMaquina    Despiece[]              @relation("DespieceMaquina")
-  despieceItems       DespieceItem[]          @relation("DespiecePieza")
+  id                   String                  @id @default(uuid())
+  empresaId            String
+  empresa              Empresa                 @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  proveedorId          String? // Proveedor asociado (opcional: producto puede no tener proveedor registrado)
+  proveedor            Proveedor?              @relation(fields: [proveedorId], references: [id])
+  codigo               String
+  nombre               String
+  categoria            String
+  unidad               String // 'kg', 'g', 'unidad'
+  precioCosto          Decimal                 @db.Decimal(14, 2)
+  costoPackaging       Decimal                 @default(0) @db.Decimal(14, 2) // Costo de packaging/embalaje por unidad
+  costoEnvio           Decimal                 @default(0) @db.Decimal(14, 2) // Costo de flete/envío de compra al proveedor por unidad
+  precioVenta          Decimal                 @db.Decimal(14, 2) // Precio en efectivo (el de siempre)
+  precioLista          Decimal?                @db.Decimal(14, 2) // Precio de lista: tarjeta, transferencia, cuenta corriente. Null = un solo precio
+  ivaPorcentaje        Decimal                 @db.Decimal(5, 2)
+  stockActual          Decimal                 @db.Decimal(10, 3) // Decimal para gramos
+  stockMinimo          Decimal                 @db.Decimal(10, 3)
+  imagenUrl            String? // URL pública de la imagen en Vercel Blob
+  talles               String[] // Talles disponibles del producto (ej: ['36','38','40'] o ['S','M','L'])
+  costoActualizadoAt   DateTime                @default(now()) // Última vez que cambió el costo (semáforo de costos desactualizados)
+  margenPorcentaje     Decimal?                @db.Decimal(7, 2) // Recargo propio del producto sobre el costo real; si es null se usa la regla de categoría/proveedor/empresa
+  esRepuesto           Boolean                 @default(false) // Aparece en el catálogo de Repuestos
+  soloCatalogo         Boolean                 @default(false) // Solo en el catálogo (viene de una lista de proveedor): no está en Stock ni se vende hasta agregarlo
+  codigoFabricante     String? // Código / N° de parte del fabricante
+  marca                String?
+  compatibles          String?                 @db.Text // Equipos o modelos en los que sirve (ej: "Stihl MS 180, MS 250")
+  ubicacion            String? // Dónde está en el depósito (estante, cajón)
+  grupoId              String? // Variante de un repuesto (módulo "Maquinaria y repuestos"): el "madre" que agrupa sus versiones
+  grupo                RepuestoGrupo?          @relation(fields: [grupoId], references: [id], onDelete: SetNull)
+  varianteTipo         String? // "Original", "Genérico", "Alternativo" u otro texto libre
+  activo               Boolean                 @default(true)
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+  ventaItems           VentaItem[]
+  codigos              ProductoCodigo[]
+  productosDestacados  ProductoDestacado[]
+  costoAsignaciones    EgresoCostoAsignacion[]
+  proveedorProductos   ProveedorProducto[]
+  historialCostos      HistorialCosto[]
+  preciosSugeridos     PrecioSugerido[]
+  itemsServicio        OrdenServicioItem[]
+  movimientosStock     MovimientoStock[]
+  despiecesMaquina     Despiece[]              @relation("DespieceMaquina")
+  despieceItems        DespieceItem[]          @relation("DespiecePieza")
+  despieceAlternativas DespieceAlternativa[]   @relation("DespieceAlternativa")
 
   @@unique([empresaId, codigo])
   @@index([empresaId, activo]) // listados de productos activos (Stock, POS, reportes)
@@ -828,17 +829,32 @@ model Despiece {
 }
 
 model DespieceItem {
-  id          String    @id @default(uuid())
-  despieceId  String
-  despiece    Despiece  @relation(fields: [despieceId], references: [id], onDelete: Cascade)
-  posicion    String? // Número de la pieza en el dibujo
-  productoId  String? // Puede no estar vinculado todavía ("No está en Stock")
-  producto    Producto? @relation("DespiecePieza", fields: [productoId], references: [id], onDelete: SetNull)
-  descripcion String
-  cantidad    Decimal   @default(1) @db.Decimal(10, 3)
-  nota        String?
-  orden       Int       @default(0)
+  id           String                @id @default(uuid())
+  despieceId   String
+  despiece     Despiece              @relation(fields: [despieceId], references: [id], onDelete: Cascade)
+  posicion     String? // Número de la pieza en el dibujo
+  productoId   String? // Puede no estar vinculado todavía ("No está en Stock")
+  producto     Producto?             @relation("DespiecePieza", fields: [productoId], references: [id], onDelete: SetNull)
+  descripcion  String
+  cantidad     Decimal               @default(1) @db.Decimal(10, 3)
+  nota         String?
+  orden        Int                   @default(0)
+  alternativas DespieceAlternativa[]
 
   @@index([despieceId, orden])
+  @@index([productoId])
+}
+
+// Repuestos que sirven en lugar de la pieza del despiece (otra marca, compatible…),
+// para ofrecer cuando no hay stock del original.
+model DespieceAlternativa {
+  id         String       @id @default(uuid())
+  itemId     String
+  item       DespieceItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  productoId String
+  producto   Producto     @relation("DespieceAlternativa", fields: [productoId], references: [id], onDelete: Cascade)
+  orden      Int          @default(0)
+
+  @@unique([itemId, productoId])
   @@index([productoId])
 }

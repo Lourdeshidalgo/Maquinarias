@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowDown, ArrowLeft, ArrowUp, Camera, FileText, ImageOff, Link2, Loader2, Plus, Save, ShoppingCart, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Camera, FileText, ImageOff, Link2, Loader2, Plus, Repeat2, Save, ShoppingCart, Trash2, X } from 'lucide-react';
 import { useToast } from '@/components/Toast';
 import { esPdf } from '@/lib/despieces/dibujo';
 import { useConfirm } from '@/components/ConfirmDialog';
@@ -11,7 +11,8 @@ import { formatMoney } from '@/lib/format';
 
 // Ficha de un despiece: el dibujo (si tiene) al lado de la lista de piezas. Cada pieza muestra
 // del producto vinculado su stock (en rojo si no hay), precio y ubicación, y sus variantes.
-// Las piezas se editan en la lista y se guardan juntas.
+// Las piezas se editan en la lista y se guardan juntas. Tocando el repuesto se abren sus opciones:
+// el original, sus variantes y las alternativas cargadas (para cuando no hay stock del original).
 
 type ProductoPieza = {
   id: string; codigo: string; nombre: string; stockActual: number; precioVenta: number; ubicacion: string | null;
@@ -20,7 +21,7 @@ type ProductoPieza = {
 };
 type Pieza = {
   key: string; posicion: string; descripcion: string; cantidad: string; nota: string;
-  producto: ProductoPieza | null; variantes: ProductoPieza[];
+  producto: ProductoPieza | null; variantes: ProductoPieza[]; alternativas: ProductoPieza[];
 };
 type Ficha = {
   id: string; marca: string; modelo: string; imagenUrl: string | null; notas: string | null;
@@ -44,14 +45,16 @@ export default function FichaDespiecePage({ params }: { params: Promise<{ id: st
   const [guardando, setGuardando] = useState(false);
   const [subiendo, setSubiendo] = useState(false);
   const [vinculando, setVinculando] = useState<string | null>(null); // key de la pieza (o 'nueva')
+  const [opciones, setOpciones] = useState<number | null>(null); // n° de fila de la pieza con sus opciones abiertas (sobrevive al recargar)
+  const [buscandoAlternativa, setBuscandoAlternativa] = useState(false);
 
-  const aplicar = useCallback((f: Ficha & { items: { posicion: string | null; descripcion: string; cantidad: number; nota: string | null; producto: ProductoPieza | null; variantes: ProductoPieza[] }[] }) => {
+  const aplicar = useCallback((f: Ficha & { items: { posicion: string | null; descripcion: string; cantidad: number; nota: string | null; producto: ProductoPieza | null; variantes: ProductoPieza[]; alternativas?: ProductoPieza[] }[] }) => {
     setFicha(f);
     setCabecera({ marca: f.marca, modelo: f.modelo, notas: f.notas ?? '' });
     setPiezas(
       f.items.map((i) => ({
         key: nuevaKey(), posicion: i.posicion ?? '', descripcion: i.descripcion, cantidad: String(i.cantidad), nota: i.nota ?? '',
-        producto: i.producto, variantes: i.variantes,
+        producto: i.producto, variantes: i.variantes, alternativas: i.alternativas ?? [],
       }))
     );
     setCambios(false);
@@ -95,7 +98,7 @@ export default function FichaDespiecePage({ params }: { params: Promise<{ id: st
     setCambios(true);
   };
 
-  const guardar = async () => {
+  const guardar = async (lista: Pieza[] = piezas, mensaje = 'Despiece guardado.') => {
     setGuardando(true);
     try {
       const r = await fetch(`/api/tenant/despieces/${id}`, {
@@ -103,13 +106,16 @@ export default function FichaDespiecePage({ params }: { params: Promise<{ id: st
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...cabecera,
-          items: piezas.map((p) => ({ posicion: p.posicion, descripcion: p.descripcion, cantidad: p.cantidad, nota: p.nota, productoId: p.producto?.id ?? null })),
+          items: lista.map((p) => ({
+            posicion: p.posicion, descripcion: p.descripcion, cantidad: p.cantidad, nota: p.nota, productoId: p.producto?.id ?? null,
+            alternativas: p.alternativas.map((a) => a.id),
+          })),
         }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'No se pudo guardar.');
       await cargar();
-      showToast('Despiece guardado.', 'success');
+      showToast(mensaje, 'success');
     } catch (e) {
       showToast((e as Error).message, 'error');
     } finally {
@@ -148,13 +154,32 @@ export default function FichaDespiecePage({ params }: { params: Promise<{ id: st
   // Pieza elegida en el buscador: vincula la existente o agrega una nueva al final.
   const elegirProducto = (p: ProductoPieza) => {
     if (vinculando && vinculando !== 'nueva') {
-      cambiar(vinculando, { producto: p, variantes: [] });
+      cambiar(vinculando, { producto: p, variantes: [], alternativas: piezas.find((x) => x.key === vinculando)?.alternativas.filter((a) => a.id !== p.id) ?? [] });
     } else {
-      setPiezas((l) => [...l, { key: nuevaKey(), posicion: '', descripcion: p.nombre, cantidad: '1', nota: '', producto: p, variantes: [] }]);
+      setPiezas((l) => [...l, { key: nuevaKey(), posicion: '', descripcion: p.nombre, cantidad: '1', nota: '', producto: p, variantes: [], alternativas: [] }]);
       setCambios(true);
     }
     setVinculando(null);
   };
+
+  // Las alternativas se guardan enseguida (junto con lo demás que haya cambiado en la ficha).
+  const cambiarAlternativas = async (key: string, alternativas: ProductoPieza[], mensaje: string) => {
+    const lista = piezas.map((p) => (p.key === key ? { ...p, alternativas } : p));
+    setPiezas(lista);
+    setCambios(true); // si no se puede guardar, queda como cambio pendiente
+    await guardar(lista, mensaje);
+  };
+  const agregarAlternativa = (p: ProductoPieza) => {
+    setBuscandoAlternativa(false);
+    const pieza = opciones === null ? undefined : piezas[opciones];
+    if (!pieza) return;
+    if (pieza.producto?.id === p.id || pieza.alternativas.some((a) => a.id === p.id)) {
+      showToast('Ese repuesto ya está en las opciones de la pieza.', 'info');
+      return;
+    }
+    cambiarAlternativas(pieza.key, [...pieza.alternativas, p], `Alternativa agregada: ${p.nombre}.`);
+  };
+  const piezaOpciones = opciones === null ? null : (piezas[opciones] ?? null);
 
   if (!ficha) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader2 className="spin" /></div>;
 
@@ -226,27 +251,34 @@ export default function FichaDespiecePage({ params }: { params: Promise<{ id: st
                     </td>
                     <td><input className="form-input" inputMode="decimal" style={{ padding: '0.3rem 0.4rem', textAlign: 'right' }} aria-label="Cantidad" value={p.cantidad} onChange={(e) => cambiar(p.key, { cantidad: e.target.value.replace(/[^\d.,]/g, '') })} /></td>
                     <td style={{ fontSize: '0.8rem' }}>
-                      {p.producto ? (
-                        <InfoProducto p={p.producto} />
-                      ) : (
-                        <span style={{ color: '#b45309' }}>No está en Stock</span>
-                      )}
-                      {p.variantes.length > 1 && (
-                        <div style={{ marginTop: 4, paddingLeft: 8, borderLeft: '2px solid var(--border-color)' }}>
-                          {p.variantes.filter((v) => v.id !== p.producto?.id).map((v) => (
-                            <div key={v.id} style={{ marginTop: 2 }}>
-                              <span className="badge badge-info" style={{ fontSize: '0.6rem', marginRight: 4 }}>{v.tipo ?? 'Sin tipo'}</span>
-                              <InfoProducto p={v} />
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                      <button
+                        type="button" onClick={() => setOpciones(i)} title="Ver el repuesto y sus alternativas"
+                        style={{ display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', color: 'inherit', font: 'inherit' }}
+                      >
+                        {p.producto ? (
+                          <InfoProducto p={p.producto} />
+                        ) : (
+                          <span style={{ color: '#b45309' }}>No está en Stock</span>
+                        )}
+                        {p.variantes.length > 1 && (
+                          <div style={{ marginTop: 4, paddingLeft: 8, borderLeft: '2px solid var(--border-color)' }}>
+                            {p.variantes.filter((v) => v.id !== p.producto?.id).map((v) => (
+                              <div key={v.id} style={{ marginTop: 2 }}>
+                                <span className="badge badge-info" style={{ fontSize: '0.6rem', marginRight: 4 }}>{v.tipo ?? 'Sin tipo'}</span>
+                                <InfoProducto p={v} />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <ResumenAlternativas p={p} />
+                      </button>
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       <div style={{ display: 'flex', gap: 3 }}>
                         <button type="button" className="btn btn-secondary btn-sm" style={{ padding: '0.25rem 0.4rem' }} disabled={i === 0} onClick={() => mover(p.key, -1)} aria-label="Subir"><ArrowUp size={13} /></button>
                         <button type="button" className="btn btn-secondary btn-sm" style={{ padding: '0.25rem 0.4rem' }} disabled={i === piezas.length - 1} onClick={() => mover(p.key, 1)} aria-label="Bajar"><ArrowDown size={13} /></button>
-                        <button type="button" className="btn btn-secondary btn-sm" style={{ padding: '0.25rem 0.4rem' }} onClick={() => setVinculando(p.key)} title={p.producto ? 'Cambiar el producto vinculado' : 'Vincular a un producto de Stock'} aria-label="Vincular producto"><Link2 size={13} /></button>
+                        <button type="button" className="btn btn-secondary btn-sm" style={{ padding: '0.25rem 0.4rem' }} onClick={() => setVinculando(p.key)} title={p.producto ? 'Cambiar el repuesto de esta pieza (reemplaza al actual)' : 'Vincular a un producto de Stock'} aria-label="Vincular producto"><Link2 size={13} /></button>
+                        <button type="button" className="btn btn-secondary btn-sm" style={{ padding: '0.25rem 0.4rem' }} onClick={() => setOpciones(i)} title="Alternativas: repuestos que sirven en lugar de este" aria-label={`Alternativas de ${p.descripcion}`}><Repeat2 size={13} /></button>
                         {p.producto && !p.producto.soloCatalogo && (
                           <Link href={`/dashboard/ventas?agregar=${p.producto.id}`} className="btn btn-primary btn-sm" style={{ padding: '0.25rem 0.4rem' }} title="Agregar a la venta (abre el Punto de venta)" aria-label={`Agregar ${p.descripcion} a la venta`}>
                             <ShoppingCart size={13} />
@@ -264,7 +296,7 @@ export default function FichaDespiecePage({ params }: { params: Promise<{ id: st
             <button type="button" className="btn btn-secondary" onClick={() => setVinculando('nueva')}><Plus size={16} /> Agregar pieza de Stock</button>
             <button
               type="button" className="btn btn-secondary"
-              onClick={() => { setPiezas((l) => [...l, { key: nuevaKey(), posicion: '', descripcion: '', cantidad: '1', nota: '', producto: null, variantes: [] }]); setCambios(true); }}
+              onClick={() => { setPiezas((l) => [...l, { key: nuevaKey(), posicion: '', descripcion: '', cantidad: '1', nota: '', producto: null, variantes: [], alternativas: [] }]); setCambios(true); }}
             >
               <Plus size={16} /> Pieza que no está en Stock
             </button>
@@ -277,12 +309,23 @@ export default function FichaDespiecePage({ params }: { params: Promise<{ id: st
         padding: '0.75rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', borderRadius: 'var(--radius-md)',
       }}>
         <span style={{ color: cambios ? '#b45309' : 'var(--text-muted)', fontSize: '0.88rem' }}>{cambios ? 'Hay cambios sin guardar.' : 'Todo guardado.'}</span>
-        <button type="button" className="btn btn-primary" onClick={guardar} disabled={guardando || !cambios}>
+        <button type="button" className="btn btn-primary" onClick={() => guardar()} disabled={guardando || !cambios}>
           {guardando ? <Loader2 size={16} className="spin" /> : <Save size={16} />} Guardar cambios
         </button>
       </div>
 
       {vinculando && <BuscarProducto onElegir={elegirProducto} onCerrar={() => setVinculando(null)} />}
+      {piezaOpciones && !buscandoAlternativa && (
+        <OpcionesPieza
+          pieza={piezaOpciones} guardando={guardando}
+          onAgregar={() => setBuscandoAlternativa(true)}
+          onQuitar={(a) => cambiarAlternativas(piezaOpciones.key, piezaOpciones.alternativas.filter((x) => x.id !== a.id), `Se quitó ${a.nombre} de las alternativas.`)}
+          onCerrar={() => setOpciones(null)}
+        />
+      )}
+      {piezaOpciones && buscandoAlternativa && (
+        <BuscarProducto titulo={`Alternativa para «${piezaOpciones.descripcion}»`} onElegir={agregarAlternativa} onCerrar={() => setBuscandoAlternativa(false)} />
+      )}
     </div>
   );
 }
@@ -301,8 +344,93 @@ function InfoProducto({ p }: { p: ProductoPieza }) {
   );
 }
 
+/** Debajo del repuesto: cuántas alternativas tiene y si alguna tiene stock. */
+function ResumenAlternativas({ p }: { p: Pieza }) {
+  const n = p.alternativas.length;
+  const conStock = p.alternativas.filter((a) => !a.rojo).length;
+  const faltaOriginal = !p.producto || p.producto.rojo;
+  if (!n) return <div style={{ marginTop: 4, fontSize: '0.72rem', color: 'var(--text-muted)' }}>Sin alternativas · tocá para agregar</div>;
+  return (
+    <div style={{ marginTop: 4, fontSize: '0.74rem', fontWeight: 600, color: conStock ? '#15803d' : 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+      <Repeat2 size={12} /> {n} alternativa{n === 1 ? '' : 's'}{conStock ? ` · ${conStock} con stock` : ' · sin stock'}
+      {faltaOriginal && conStock > 0 && <span className="badge badge-success" style={{ fontSize: '0.6rem' }}>Usar alternativa</span>}
+    </div>
+  );
+}
+
+/** Una opción de la pieza: nombre, stock/precio/ubicación y botón para venderla. */
+function FilaOpcion({ p, etiqueta, onQuitar }: { p: ProductoPieza; etiqueta?: string; onQuitar?: () => void }) {
+  return (
+    <li style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '0.55rem 0.25rem', borderBottom: '1px solid var(--border-color)' }}>
+      <span style={{ minWidth: 0 }}>
+        {etiqueta && <span className="badge badge-info" style={{ fontSize: '0.6rem', marginRight: 4 }}>{etiqueta}</span>}
+        <strong style={{ color: p.rojo ? ROJO : undefined }}>{p.nombre}</strong>
+        <br />
+        <span style={{ fontSize: '0.8rem' }}><InfoProducto p={p} /></span>
+      </span>
+      <span style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+        {!p.soloCatalogo && (
+          <Link href={`/dashboard/ventas?agregar=${p.id}`} className="btn btn-primary btn-sm" style={{ padding: '0.25rem 0.5rem' }} title="Agregar a la venta (abre el Punto de venta)">
+            <ShoppingCart size={13} /> Vender
+          </Link>
+        )}
+        {onQuitar && (
+          <button type="button" className="btn btn-secondary btn-sm" style={{ padding: '0.25rem 0.4rem', color: ROJO }} onClick={onQuitar} title="Quitar de las alternativas" aria-label={`Quitar ${p.nombre} de las alternativas`}>
+            <X size={13} />
+          </button>
+        )}
+      </span>
+    </li>
+  );
+}
+
+/** Ventana con todo lo que sirve para la pieza: el original, sus variantes y las alternativas. */
+function OpcionesPieza({ pieza, guardando, onAgregar, onQuitar, onCerrar }: {
+  pieza: Pieza; guardando: boolean; onAgregar: () => void; onQuitar: (a: ProductoPieza) => void; onCerrar: () => void;
+}) {
+  const variantes = pieza.variantes.filter((v) => v.id !== pieza.producto?.id);
+  const faltaOriginal = !pieza.producto || pieza.producto.rojo;
+  const conStock = pieza.alternativas.filter((a) => !a.rojo);
+  return (
+    <div className="modal-overlay" onClick={onCerrar}>
+      <div className="modal-content" style={{ maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3>{pieza.posicion ? `${pieza.posicion} · ` : ''}{pieza.descripcion || 'Pieza'}</h3>
+          <button type="button" onClick={onCerrar} className="btn btn-secondary btn-sm" style={{ padding: '0.25rem 0.5rem' }} aria-label="Cerrar">✕</button>
+        </div>
+        <div className="modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
+          {faltaOriginal && (
+            <div style={{ padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-md)', marginBottom: '0.75rem', fontSize: '0.85rem', background: conStock.length ? '#f0fdf4' : '#fef2f2', color: conStock.length ? '#166534' : ROJO }}>
+              {conStock.length
+                ? `No hay stock del original. Podés ofrecer: ${conStock.map((a) => a.nombre).join(', ')}.`
+                : 'No hay stock del original ni de las alternativas cargadas.'}
+            </div>
+          )}
+
+          <h4 style={{ margin: '0 0 0.25rem', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Repuesto del despiece</h4>
+          <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 1rem' }}>
+            {pieza.producto
+              ? <FilaOpcion p={pieza.producto} />
+              : <li style={{ color: '#b45309', padding: '0.5rem 0.25rem' }}>No está en Stock (vinculalo con el botón de la cadenita).</li>}
+            {variantes.map((v) => <FilaOpcion key={v.id} p={v} etiqueta={v.tipo ?? 'Variante'} />)}
+          </ul>
+
+          <h4 style={{ margin: '0 0 0.25rem', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Alternativas (sirven en su lugar)</h4>
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+            {pieza.alternativas.length === 0 && <li style={{ color: 'var(--text-muted)', padding: '0.5rem 0.25rem', fontSize: '0.85rem' }}>Todavía no hay alternativas para esta pieza.</li>}
+            {pieza.alternativas.map((a) => <FilaOpcion key={a.id} p={a} onQuitar={guardando ? undefined : () => onQuitar(a)} />)}
+          </ul>
+          <button type="button" className="btn btn-secondary" style={{ marginTop: '0.75rem' }} onClick={onAgregar} disabled={guardando}>
+            {guardando ? <Loader2 size={16} className="spin" /> : <Plus size={16} />} Agregar alternativa
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Buscador de productos de Stock (la búsqueda de siempre, también los de catálogo). */
-function BuscarProducto({ onElegir, onCerrar }: { onElegir: (p: ProductoPieza) => void; onCerrar: () => void }) {
+function BuscarProducto({ onElegir, onCerrar, titulo = 'Elegí el repuesto' }: { onElegir: (p: ProductoPieza) => void; onCerrar: () => void; titulo?: string }) {
   const [q, setQ] = useState('');
   const [resultados, setResultados] = useState<ProductoPieza[]>([]);
 
@@ -333,7 +461,7 @@ function BuscarProducto({ onElegir, onCerrar }: { onElegir: (p: ProductoPieza) =
     <div className="modal-overlay" onClick={onCerrar}>
       <div className="modal-content" style={{ maxWidth: 600 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h3>Elegí el repuesto</h3>
+          <h3>{titulo}</h3>
           <button type="button" onClick={onCerrar} className="btn btn-secondary btn-sm" style={{ padding: '0.25rem 0.5rem' }} aria-label="Cerrar">✕</button>
         </div>
         <div className="modal-body" style={{ maxHeight: '65vh', overflowY: 'auto' }}>
